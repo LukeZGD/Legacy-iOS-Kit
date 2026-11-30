@@ -3776,10 +3776,6 @@ ipsw_prepare_jailbreak() {
         cp "$hacktivate_patch" "$FirmwareBundle/lockdownd.patch"
     fi
 
-    if [[ $device_type == iPod[23],1 && $target_vers_maj == 3 ]]; then
-        export SECTORS_AT_A_TIME=0x200
-    fi
-
     log "Preparing custom IPSW: $dir/ipsw $ipsw_path.ipsw temp.ipsw $ExtraArgs ${JBFiles[*]}"
     "$dir/ipsw" "$ipsw_path.ipsw" temp.ipsw $ExtraArgs ${JBFiles[@]}
 
@@ -4112,9 +4108,7 @@ ipsw_prepare_bundle() {
     if [[ ! -s options.$device_model.plist ]] && (( target_vers_maj >= 4 )); then
         error "Failed to extract options plist from restore ramdisk. Probably an issue with firmware keys."
     fi
-    if [[ $device_target_vers == "3.2"* ]]; then
-        root_size=1000
-    elif (( target_vers_maj <= 3 )); then
+    if (( target_vers_maj <= 3 )); then
         root_size=750
         [[ $device_proc == 1 ]] && root_size=420
         [[ $device_type == "iPod2,1" ]] && root_size=450
