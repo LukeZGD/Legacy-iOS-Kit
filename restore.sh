@@ -5266,7 +5266,7 @@ download_sundancerepo() {
         pushd $sundance >/dev/null
         git reset --hard
         git checkout master
-        git pull
+        git pull --rebase
         popd >/dev/null
     fi
 
@@ -11187,7 +11187,7 @@ menu_miscutilities() {
                     fi
                     git fetch origin
                     git checkout "$branch_switch"
-                    git pull origin "$branch_switch"
+                    git pull origin "$branch_switch" --rebase
                     popd >/dev/null
                     log "Branch switch complete. Please run the script again."
                     exit
