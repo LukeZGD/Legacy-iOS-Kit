@@ -9240,7 +9240,7 @@ menu_ipa() {
                 local config_file="$HOME/.config/PlumeImpactor/accounts.json"
                 local selected_account="$($jq -r '.selected_account' "$config_file")"
                 if [[ -z $selected_account || $selected_account == "null" ]]; then
-                    warn "No selected account. Cannot continue. Please add and select the account to use in Manage Plumesign Accounts."
+                    warn "No selected account. Cannot continue. Please add and select the account to use in \"Manage Plumesign Accounts.\""
                     pause
                     continue
                 fi
@@ -9265,6 +9265,7 @@ menu_ipa() {
                     device_plumesign account register-device --udid $device_udid --name $device_type
                     if [[ $? != 0 ]]; then
                         warn "Unable to register device. Please try again later or use a different account."
+                        print "* You may also try to remove and re-add your account in \"Manage Plumesign Accounts.\""
                         pause
                         continue
                     fi
@@ -12743,7 +12744,7 @@ device_plumesign() {
 
     log "Running plumesign $1 $2"
     chmod +x ../saved/$plumesign
-    ../saved/$plumesign "$@"
+    RUST_LOG=warn,plumesign=info ../saved/$plumesign "$@"
     return $?
 }
 
