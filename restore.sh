@@ -800,7 +800,7 @@ version_update() {
         log "Running git reset..."
         git reset --hard
         log "Running git pull..."
-        git pull origin "$branch_current"
+        git pull origin "$branch_current" --rebase
         pushd "tmp$$" >/dev/null
         log "Done! Please run the script again"
         exit
