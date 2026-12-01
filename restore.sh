@@ -10683,11 +10683,6 @@ menu_ipsw_browse() {
     log "Selected IPSW file: $newpath.ipsw"
     ipsw_version_set "$newpath" "$1"
 
-    if [[ $device_target_vers == "$device_latest_vers" && $platform == "macos" ]] && (( device_proc > device_proc_32bit )); then
-        log "Restoring to latest iOS for 64-bit devices is not supported on macOS, use iTunes/Finder instead for that"
-        pause
-        return
-    fi
     if [[ $device_target_vers == "$device_latest_vers" ]] &&
        [[ $device_target_other == 1 || $device_target_tethered == 1 ]]; then
         log "For restoring to latest iOS, select the \"Latest iOS\" option instead of \"Other\""
