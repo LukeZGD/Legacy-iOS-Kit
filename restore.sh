@@ -8146,7 +8146,7 @@ device_ramdisk_iosvers() {
     device_vers=
     device_build=
     device_datetime_cmd nopause
-    if (( device_proc <= device_proc_32bit )); then
+    if (( device_proc <= device_proc_32bit )) || [[ $device_type == AppleTV[23]* ]]; then
         log "Mounting root filesystem"
         $ssh -t -p $ssh_port root@127.0.0.1 "mount.sh root"
         sleep 1
@@ -9602,7 +9602,7 @@ menu_restore() {
             menu_items+=("More Options")
         fi
         case $device_type in
-            AppleTV[23],1 ) menu_items+=("6.1.4");;
+            AppleTV2,1 ) menu_items+=("6.1.4");;
             iPod4,1 ) menu_items+=("7.1.2");;
             iPod3,1 ) menu_items+=("6.0" "6.1.3" "6.1.6");;
             iPad1,1 ) menu_items+=("6.1.3" "7.1.2");;
