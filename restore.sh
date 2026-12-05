@@ -1157,10 +1157,10 @@ device_get_name() {
         "iPod5,1") device_name="iPod touch 5";;
         "iPod7,1") device_name="iPod touch 6";;
         "iPod9,1") device_name="iPod touch 7";;
-        "AppleTV2,1") device_name="Apple TV (2nd generation)";;
-        "AppleTV3,1") device_name="Apple TV (3rd generation)";;
-        "AppleTV3,2") device_name="Apple TV (3rd generation, Rev A)";;
-        "AppleTV5,3") device_name="Apple TV HD (4th generation)";;
+        "AppleTV2,1") device_name="Apple TV (2nd gen)";;
+        "AppleTV3,1") device_name="Apple TV (3rd gen)";;
+        "AppleTV3,2") device_name="Apple TV (3rd gen, Rev A)";;
+        "AppleTV5,3") device_name="Apple TV HD (4th gen)";;
     esac
     if [[ -z $device_name && -n $device_type ]]; then
         log "Getting device name"
@@ -1407,6 +1407,7 @@ device_get_info() {
                 if [[ $device_type == "iPod2,1" ]]; then
                     device_newbr="$(echo "$idi_output2" | awk '/^ModelNumber/ {print $2}' | grep -c 'C')"
                 fi
+                device_firmwareversion="$(echo "$idi_output2" | awk '/^FirmwareVersion/ {print $2}')"
                 # i'd like to force pair for all it but would prob get annoying quick especially on linux
                 device_get_paired_info
                 device_protocol=$(echo "$idi_output" | awk '/^ProtocolVersion/ {print $2}')
@@ -1702,6 +1703,14 @@ device_get_info() {
         esac
     fi
 
+    # ipod nano
+    if [[ $device_firmwareversion == "xboot-n31-0.1" ]]; then
+        device_type="iPod"
+        device_model="n31"
+        device_proc=$device_proc_unsupported
+        device_name="iPod nano (7th gen)"
+    fi
+
     device_get_name
     if [[ $device_mode == "Normal" && -z $device_ecid && $main_argmode != "device_enter_ramdisk"* ]]; then
         warn "Unable to detect device type/ECID. Is your device on 2.x or lower?"
@@ -1825,7 +1834,7 @@ device_get_info() {
         device_latest_build="$device_use_build"
     fi
     # if still not set, get from ipsw.me
-    if [[ -z $device_latest_vers ]]; then
+    if [[ -z $device_latest_vers && $device_name != "iPod nano"* ]]; then
         log "Getting latest iOS version for $device_type"
         download_from_url "https://api.ipsw.me/v4/device/$device_type?type=ipsw" tmp.json
         local latestver="$(cat tmp.json | $jq -j ".firmwares[0]")"
@@ -8872,9 +8881,11 @@ menu_main() {
         print " > Main Menu"
         input "Select an option:"
         if [[ $device_mode != "none" ]]; then
-            menu_items+=("Restore/Downgrade")
-            if (( device_proc <= device_proc_32bit )) || [[ $device_type == AppleTV[23]* ]]; then
-                menu_items+=("Jailbreak Device")
+            if [[ $device_name != "iPod nano"* ]]; then
+                menu_items+=("Restore/Downgrade")
+                if (( device_proc <= device_proc_32bit )) || [[ $device_type == AppleTV[23]* ]]; then
+                    menu_items+=("Jailbreak Device")
+                fi
             fi
             if {
                 (( device_proc < device_proc_unsupported )) &&
@@ -8901,14 +8912,13 @@ menu_main() {
                 fi
             fi
         fi
-        if [[ $device_proc != 1 && $device_type != "iPod2,1" && $device_type != AppleTV* ]]; then
+        if [[ $device_proc != 1 && $device_type != "iPod2,1" && $device_type != AppleTV* && $device_name != "iPod nano"* ]]; then
             menu_items+=("Save SHSH Blobs")
         fi
         if [[ $device_mode == "Normal" && $device_type != AppleTV[23]* ]]; then
-            case $device_vers in
-                [12].*  ) :;;
-                [126789]* ) menu_items+=("Sideload IPA");;
-            esac
+            if (( device_vers_maj >= 6 )) && [[ $device_name != "iPod nano"* ]]; then
+                menu_items+=("Sideload IPA")
+            fi
             menu_items+=("App Management")
         fi
         if [[ $device_mode == "Normal" || $device_mode == "none" ]]; then
@@ -11104,7 +11114,7 @@ menu_miscutilities() {
                 esac
             fi
         fi
-        if (( device_proc <= device_proc_checkm8 )) && [[ $device_argmode == "none" ]]; then
+        if (( device_proc <= device_proc_checkm8 )) && [[ $device_argmode == "none" && $device_name == "iPod nano"* ]]; then
             menu_items+=("SSH Ramdisk")
         fi
         if [[ $device_proc != 1 ]] && (( device_proc <= device_proc_checkm8 )); then
@@ -11254,7 +11264,10 @@ menu_usefulutilities() {
         if [[ $device_mode == "Normal" ]]; then
             menu_items+=("Run uicache" "Console")
         fi
-        menu_items+=("DFU Mode Helper" "Go Back")
+        if [[ $device_name != "iPod nano"* ]]; then
+            menu_items+=("DFU Mode Helper")
+        fi
+        menu_items+=("Go Back")
         menu_print_info
         # other utilities menu
         print " > Main Menu > Useful Utilities"
