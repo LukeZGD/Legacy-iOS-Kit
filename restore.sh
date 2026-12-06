@@ -3279,7 +3279,8 @@ ipsw_preference_set() {
         echo
     fi
 
-    if [[ $device_target_powder == 1 ]]; then
+    if [[ $device_target_powder == 1 ]] ||
+       [[ -n $device_type_special && $device_type == "iPod4,1" ]]; then
         ipsw_canverbose=1
     elif [[ $device_type == "iPhone2,1" && $device_target_other != 1 ]]; then
         case $device_target_vers in
@@ -3287,8 +3288,6 @@ ipsw_preference_set() {
             3.0*        ) log "3GS verbose boot is always enabled on 3.0.x";;
             * ) ipsw_canverbose=1;;
         esac
-    elif [[ -n $device_type_special && $device_type == "iPod4,1" ]]; then
-        ipsw_canverbose=1
     fi
 
     if [[ $ipsw_canverbose == 1 && -z $ipsw_verbose ]]; then
@@ -3855,7 +3854,6 @@ ipsw_prepare_keys() {
             elif [[ -s $FirmwareBundle/$comp.${device_model}.RELEASE.patch ]]; then
                 echo "<key>Patch</key><string>$comp.${device_model}.RELEASE.patch</string>" >> $NewPlist
             fi
-            # echo "<key>Decrypt</key><true/>" >> $NewPlist
         ;;
 
         "iBoot" )
@@ -3865,17 +3863,14 @@ ipsw_prepare_keys() {
 
         "RestoreRamdisk" )
             echo "<key>Restore Ramdisk</key><dict><key>File</key><string>$name</string><key>IV</key><string>$iv</string><key>Key</key><string>$key</string>" >> $NewPlist
-            # echo "<key>Decrypt</key><true/>" >> $NewPlist
         ;;
 
         "RestoreDeviceTree" | "RestoreLogo" )
             echo "<key>$comp</key><dict><key>File</key><string>$all_flash/$name</string><key>IV</key><string>$iv</string><key>Key</key><string>$key</string><key>DecryptPath</key><string>Downgrade/$comp</string>" >> $NewPlist
-            # echo "<key>Decrypt</key><true/>" >> $NewPlist
         ;;
 
         "RestoreKernelCache" )
             echo "<key>$comp</key><dict><key>File</key><string>$name</string><key>IV</key><string>$iv</string><key>Key</key><string>$key</string><key>DecryptPath</key><string>Downgrade/$comp</string>" >> $NewPlist
-            # echo "<key>Decrypt</key><true/>" >> $NewPlist
         ;;
 
         "KernelCache" )
@@ -3896,7 +3891,6 @@ ipsw_prepare_keys() {
             echo "<key>WTF 2</key><dict><key>File</key><string>Firmware/dfu/WTF.s5l8900xall.RELEASE.dfu</string><key>Patch</key><string>WTF.s5l8900xall.RELEASE.patch</string>" >> $NewPlist
         ;;
     esac
-    # marker
     if [[ $2 != "old" ]]; then
         echo "<key>Decrypt</key><true/>" >> $NewPlist
     fi
@@ -4230,23 +4224,17 @@ ipsw_prepare_bundle() {
         if [[ $vers != "3."* && $vers != "4."* ]] || [[ $device_type == "iPad1,1" || $device_type == "iPad2"* ]]; then
             ipsw_prepare_keys iBEC $1
         fi
-        if [[ $device_proc == 1 && $device_target_vers != "4.2.1" ]]; then
-            :
-        else
-            ipsw_prepare_keys RestoreDeviceTree $1
-        fi
+        ipsw_prepare_keys RestoreDeviceTree $1
 
         if [[ $1 == "target" ]]; then
             case $vers in
                 [57]* ) ipsw_prepare_keys RestoreKernelCache $1;;
                 * ) ipsw_prepare_keys KernelCache $1;;
             esac
-        elif [[ $device_proc == 1 && $device_target_vers == "4.2.1" ]]; then
-            ipsw_prepare_keys RestoreKernelCache $1
         elif [[ $device_type == "iPhone2,1" && $device_target_other != 1 ]] ||
-             [[ $ipsw_24o == 1 || $device_target_vers == "8.4.4" ]]; then
+             [[ $ipsw_24o == 1 || $device_target_vers == "8.4.4" || $device_target_vers == "3.0"* ]]; then
             : # skip restorekernelcache for these
-        elif [[ $device_proc != 1 && $device_target_vers != "3.0"* ]]; then
+        else
             ipsw_prepare_keys RestoreKernelCache $1
         fi
 
@@ -6032,128 +6020,151 @@ ipsw_prepare_powder() {
 ipsw_prepare_patchcomp() {
     local path="$all_flash/"
     local name="LLB.${device_model}ap.RELEASE"
-    local name41
     local ext="img3"
-    local patch
-    local iv
-    local key
-    local iv41
-    local key41
-
-    if [[ $1 == "WTF2" ]]; then
-        path="Firmware/dfu/"
-        name="WTF.s5l8900xall.RELEASE"
-        ext="dfu"
-    elif [[ $1 == "iBoot" ]]; then
-        name="iBoot.${device_model}ap.RELEASE"
-    elif [[ $1 == "iB"* ]]; then
-        path="Firmware/dfu/"
-        name="$1.${device_model}ap.RELEASE"
-        ext="dfu"
-    elif [[ $1 == "RestoreRamdisk" ]]; then
-        path=
-        file_extract_from_archive "$ipsw_path.ipsw" BuildManifest.plist
-        name="$($PlistBuddy -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" BuildManifest.plist | tr -d '"')"
-        name="${name%.*}"
-        ext="dmg"
-        iv=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .iv')
-        key=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .key')
-        if [[ $target_vers_maj == 4 ]]; then
-            name41="018-7079-079"
-            iv41=a0fc6ca4ef7ef305d975e7f881ddcc7f
-            key41=18eab1ba646ae018b013bc959001fbde
-        fi
-    elif [[ $1 == "RestoreDeviceTree" ]]; then
-        name="DeviceTree.${device_model}ap"
-    elif [[ $1 == "RestoreKernelCache" ]]; then
-        path=
-        name="kernelcache.release"
-        ext="$device_model"
-    fi
-    patch="../resources/firmware/FirmwareBundles/Down_${device_type}_${device_target_vers}_${device_target_build}.bundle"
+    local patch="../resources/firmware/FirmwareBundles/Down_${device_type}_${device_target_vers}_${device_target_build}.bundle"
     local saved_path="../saved/$device_type/8B117"
+    local iv key iv41 key41 name41
+    local ivkey
+
+    case "$1" in
+        WTF2 )
+            path="Firmware/dfu/"
+            name="WTF.s5l8900xall.RELEASE"
+            ext="dfu"
+        ;;
+        iBoot )
+            name="iBoot.${device_model}ap.RELEASE"
+        ;;
+        iB* )
+            path="Firmware/dfu/"
+            name="$1.${device_model}ap.RELEASE"
+            ext="dfu"
+        ;;
+        RestoreRamdisk )
+            path=
+            file_extract_from_archive "$ipsw_path.ipsw" BuildManifest.plist
+            name=$($PlistBuddy -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" BuildManifest.plist | tr -d '"')
+            name="${name%.*}"
+            ext="dmg"
+
+            if [[ $target_vers_maj == 4 ]]; then
+                name41="018-7079-079"
+                iv41=a0fc6ca4ef7ef305d975e7f881ddcc7f
+                key41=18eab1ba646ae018b013bc959001fbde
+            fi
+        ;;
+        RestoreDeviceTree )
+            name="DeviceTree.${device_model}ap"
+        ;;
+        RestoreKernelCache )
+            path=
+            name="kernelcache.release"
+            ext="$device_model"
+        ;;
+    esac
+
+    iv=$(echo "$device_fw_key" | $jq -j '.keys[] | select(.image == "'"$1"'") | .iv')
+    key=$(echo "$device_fw_key" | $jq -j '.keys[] | select(.image == "'"$1"'") | .key')
+
+    local ios4_legacy=
+    if [[ $target_vers_maj == 4 && $device_target_vers != "4.1" ]]; then
+        ios4_legacy=1
+    fi
+
     if [[ $1 == "RestoreRamdisk" ]]; then
         log "Get options.plist from created ramdisk"
-        file_extract_from_archive temp.ipsw $name.$ext
-        "$dir/xpwntool" $name.$ext temp.dec -iv $iv -k $key
+        file_extract_from_archive temp.ipsw "$name.$ext"
+        "$dir/xpwntool" "$name.$ext" temp.dec -iv "$iv" -k "$key"
         "$dir/hfsplus" temp.dec extract usr/local/share/restore/options.plist
+
         log "Patch $1"
-        if [[ $target_vers_maj == 4 && $device_target_vers != "4.1" ]]; then
+
+        if [[ $ios4_legacy == 1 ]]; then
             patch="../resources/firmware/FirmwareBundles/Down_iPhone1,2_4.1_8B117.bundle"
-            mkdir -p $saved_path
+            mkdir -p "$saved_path"
+
             if [[ -s $saved_path/$name41.$ext ]]; then
                 :
-            elif [[ -s "../iPhone1,2_4.1_8B117_Restore.ipsw" ]]; then
+            elif [[ -s ../iPhone1,2_4.1_8B117_Restore.ipsw ]]; then
                 file_extract_from_archive "../iPhone1,2_4.1_8B117_Restore.ipsw" "$name41.$ext"
-                mv -v $name41.$ext $saved_path/$name41.$ext
+                mv -v "$name41.$ext" "$saved_path/$name41.$ext"
             else
                 ipsw_get_url 8B117
                 download_with_pzb "$ipsw_url" "$name41.$ext" "$name.$ext"
-                mv -v $name41.$ext $saved_path/$name41.$ext
+                mv -v "$name41.$ext" "$saved_path/$name41.$ext"
             fi
-            cp -v $saved_path/$name41.$ext $name.$ext
+
+            cp -v "$saved_path/$name41.$ext" "$name.$ext"
         else
-            file_extract_from_archive "$ipsw_path.ipsw" $name.$ext
+            file_extract_from_archive "$ipsw_path.ipsw" "$name.$ext"
             name41="$name"
             iv41="$iv"
             key41="$key"
         fi
-        mv $name.$ext rd.orig
-        "$dir/xpwntool" rd.orig rd.dec -iv $iv41 -k $key41
-        $bspatch rd.dec rd.patched $patch/$name41.patch
-        # "$dir/hfsplus" rd.dec grow 18000000
+
+        mv -v "$name.$ext" rd.orig
+        "$dir/xpwntool" rd.orig rd.dec -iv "$iv41" -k "$key41"
+        $bspatch rd.dec rd.patched "$patch/$name41.patch"
         "$dir/hfsplus" rd.patched rm usr/local/share/restore/options.plist
         "$dir/hfsplus" rd.patched add options.plist usr/local/share/restore/options.plist
-        # if [[ -s $patch/asr.patch ]]; then
-        #     "$dir/hfsplus" rd.dec extract usr/sbin/asr asr
-        #     $bspatch asr asr.patched $patch/asr.patch
-        #     "$dir/hfsplus" rd.dec rm usr/sbin/asr
-        #     "$dir/hfsplus" rd.dec add asr usr/sbin/asr
-        #     "$dir/hfsplus" rd.dec chmod 755 usr/sbin/asr
-        # fi
-        # if [[ -s $patch/restoredexternal.patch ]]; then
-        #     "$dir/hfsplus" rd.dec extract usr/local/bin/restored_external restored_external
-        #     $bspatch asr asr.patched $patch/restoredexternal.patch
-        #     "$dir/hfsplus" rd.dec rm usr/local/bin/restored_external
-        #     "$dir/hfsplus" rd.dec add restored_external usr/local/bin/restored_external
-        #     "$dir/hfsplus" rd.dec chmod 755 usr/local/bin/restored_external
-        # fi
-        "$dir/xpwntool" rd.patched $name.$ext -t rd.orig
-        zip -r0 temp.ipsw $name.$ext
+        "$dir/xpwntool" rd.patched "$name.$ext" -t rd.orig
+        zip -r0 temp.ipsw "$name.$ext"
         return
     fi
+
     log "Patch $1"
-    if [[ $target_vers_maj == 4 && $device_target_vers != "4.1" ]] &&
-       [[ $1 == "RestoreDeviceTree" || $1 == "RestoreKernelCache" ]]; then
-        mkdir -p $saved_path
+
+    if [[ $ios4_legacy == 1 ]] && [[ $1 == "RestoreDeviceTree" || $1 == "RestoreKernelCache" || $1 == "iBSS" ]]; then
+        mkdir -p "$saved_path"
+
         if [[ -s $saved_path/$name.$ext ]]; then
-            cp $saved_path/$name.$ext $name.$ext
-        elif [[ -s "../iPhone1,2_4.1_8B117_Restore.ipsw" ]]; then
+            cp -v "$saved_path/$name.$ext" "$name.$ext"
+        elif [[ -s ../iPhone1,2_4.1_8B117_Restore.ipsw ]]; then
             file_extract_from_archive "../iPhone1,2_4.1_8B117_Restore.ipsw" "${path}$name.$ext"
-            mv -v $name41.$ext $saved_path/$name.$ext
+            cp -v "$name.$ext" "$saved_path/$name.$ext"
         else
             ipsw_get_url 8B117
             download_with_pzb "$ipsw_url" "${path}$name.$ext" "$name.$ext"
-            cp $name.$ext $saved_path/$name.$ext
+            cp -v "$name.$ext" "$saved_path/$name.$ext"
         fi
-        mkdir -p Downgrade
-        if [[ $1 == "RestoreKernelCache" ]]; then
-            local ivkey="-iv 7238dcea75bf213eff209825a03add51 -k 0295d4ef87b9db687b44f54c8585d2b6"
-            "$dir/xpwntool" $name.$ext kernelcache $ivkey
-            $bspatch kernelcache kc.patched ../resources/firmware/FirmwareBundles/Down_iPhone1,2_4.1_8B117.bundle/kernelcache.release.patch
-            "$dir/xpwntool" kc.patched Downgrade/$1 -t $name.$ext $ivkey
-        else
-            mv $name.$ext Downgrade/$1
-        fi
-        zip -r0 temp.ipsw Downgrade/$1
-        return
-    else
-        file_extract_from_archive "$ipsw_path.ipsw" ${path}$name.$ext
     fi
-    $bspatch $name.$ext $name.patched $patch/$name.patch
-    mkdir -p $path
-    mv $name.patched ${path}$name.$ext
-    zip -r0 temp.ipsw ${path}$name.$ext
+
+    if [[ $ios4_legacy == 1 ]] && [[ $1 == "RestoreDeviceTree" || $1 == "RestoreKernelCache" ]]; then
+        mkdir -p Downgrade
+
+        if [[ $1 == "RestoreKernelCache" ]]; then
+            ivkey="-iv 7238dcea75bf213eff209825a03add51 -k 0295d4ef87b9db687b44f54c8585d2b6"
+            "$dir/xpwntool" "$name.$ext" kernelcache $ivkey
+            $bspatch kernelcache kc.patched ../resources/firmware/FirmwareBundles/Down_iPhone1,2_4.1_8B117.bundle/kernelcache.release.patch
+            "$dir/xpwntool" kc.patched "Downgrade/$1" -t "$name.$ext" $ivkey
+        else
+            mv -v "$name.$ext" "Downgrade/$1"
+        fi
+
+        zip -r0 temp.ipsw "Downgrade/$1"
+        return
+    elif [[ ! -s $name.$ext ]]; then
+        file_extract_from_archive "$ipsw_path.ipsw" "${path}$name.$ext"
+    fi
+
+    if [[ $ios4_legacy == 1 && $1 == "WTF2" ]]; then
+        patch="../resources/firmware/FirmwareBundles/Down_iPhone1,2_4.1_8B117.bundle"
+    fi
+
+    if [[ $1 == iB* ]]; then
+        "$dir/xpwntool" "$name.$ext" iboot.dec -iv "$iv" -k "$key"
+        "$dir/iBoot32Patcher" iboot.dec iboot.patched --rsa --debug
+        "$dir/xpwntool" iboot.patched "$name.patched" -t "$name.$ext" -iv "$iv" -k "$key"
+    elif [[ -s "$patch/$name.patch" ]]; then
+        $bspatch "$name.$ext" "$name.patched" "$patch/$name.patch"
+    else
+        warn "Patch for $1 not found: $patch/$name.patch"
+        return 1
+    fi
+
+    mkdir -p "$path"
+    mv "$name.patched" "${path}$name.$ext"
+    zip -r0 temp.ipsw "${path}$name.$ext"
 }
 
 ipsw_prepare_s5l8900() {
@@ -6179,36 +6190,6 @@ ipsw_prepare_s5l8900() {
     fi
 
     mv temp.ipsw "$ipsw_custom.ipsw"
-#
-#     log "Extract RestoreRamdisk and options.plist"
-#     mv "$ipsw_custom.ipsw" temp.ipsw
-#     file_extract_from_archive temp.ipsw BuildManifest.plist
-#     name=$($PlistBuddy -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" BuildManifest.plist | tr -d '"')
-#     file_extract_from_archive temp.ipsw $name
-#     device_fw_key_check temp $device_target_build
-#     iv=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .iv')
-#     key=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .key')
-#     mv $name ramdisk.orig
-#     "$dir/xpwntool" ramdisk.orig ramdisk.dec -iv $iv -k $key
-#     "$dir/hfsplus" ramdisk.dec extract usr/local/share/restore/options.plist
-#
-#     echo '<plist>
-# <dict>
-#     <key>CreateFilesystemPartitions</key>
-#     <false/>
-#     <key>UpdateBaseband</key>
-#     <false/>
-#     <key>SystemImage</key>
-#     <false/>
-# </dict>
-# </plist>' | tee options2.plist
-#     "$dir/hfsplus" ramdisk.dec add options2.plist usr/local/share/restore/options.plist
-#
-#     log "Repack Restore Ramdisk"
-#     "$dir/xpwntool" ramdisk.dec $name -t ramdisk.orig
-#     log "Add Restore Ramdisk to IPSW"
-#     zip -r0 temp.ipsw $name
-#     mv temp.ipsw "$ipsw_custom.ipsw"
 }
 
 ipsw_prepare_custom() {
@@ -9787,7 +9768,7 @@ menu_restore_more() {
             iPod2,1 ) menu_items+=("4.0.2" "4.0" "3.1.2" "3.1.1");;
         esac
         if [[ $device_proc == 1 ]]; then
-            # [[ $device_type == "iPhone1,2" ]] && menu_items+=("4.0.2" "4.0.1" "4.0")
+            [[ $device_type == "iPhone1,2" ]] && menu_items+=("4.0.2" "4.0.1" "4.0")
             menu_items+=("3.1.2")
             [[ $device_type == "iPod1,1" ]] && menu_items+=("3.1.1") || menu_items+=("3.1")
             # menu_items+=("3.0" "2.2.1" "2.2" "2.1" "2.0.2" "2.0.1" "2.0")
