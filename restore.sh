@@ -6090,7 +6090,7 @@ ipsw_prepare_patchcomp() {
                 mv -v "$name41.$ext" "$saved_path/$name41.$ext"
             else
                 ipsw_get_url 8B117
-                download_with_pzb "$ipsw_url" "$name41.$ext" "$name.$ext"
+                download_with_pzb "$ipsw_url" "$name41.$ext"
                 mv -v "$name41.$ext" "$saved_path/$name41.$ext"
             fi
 
