@@ -6256,12 +6256,15 @@ ipsw_extract() {
 }
 
 restore_download_bbsep() {
-    # download and check manifest, baseband, and sep to be used for restoring
-    # sets variables: restore_manifest, restore_baseband, restore_sep
+    # Download and check manifest, baseband, and SEP to be used for restoring
+    # Sets global variables: restore_manifest, restore_baseband, restore_sep
+
     local build_id
     local baseband_sha1
     local restore_baseband_check
-    # to revisit if/when a8 ios 10 support is added
+    local restore_sep_check
+    local restore_ipsw
+
     if [[ $device_proc == 8 || $device_latest_vers == "15"* ||
           $device_latest_vers == "16"* || $device_checkm8ipad == 1 ||
           $device_usbliter8 == 1 ]]; then
@@ -6275,64 +6278,126 @@ restore_download_bbsep() {
         restore_baseband="$device_latest_bb"
         baseband_sha1="$device_latest_bb_sha1"
     fi
-    ipsw_get_url $build_id
 
+    ipsw_get_url "$build_id"
     mkdir -p tmp
-    # BuildManifest
-    if [[ ! -e ../saved/$device_type/$build_id.plist ]]; then
-        if [[ $device_proc == 7 && $target_vers_maj == 10 ]]; then
-            cp ../resources/manifest/BuildManifest_${device_type}_10.3.3.plist $build_id.plist
-        else
-            download_with_pzb "$ipsw_url" BuildManifest.plist $build_id.plist
+
+    # Find an existing Restore IPSW, if available
+    restore_ipsw=""
+    ipsw_latest_set
+    for file in ../${ipsw_prefix}*${build_id}_Restore.ipsw; do
+        if [[ -f $file ]]; then
+            restore_ipsw="$file"
+            break
         fi
-        mv $build_id.plist ../saved/$device_type
+    done
+
+    log "Preparing BuildManifest"
+    if [[ ! -s ../saved/$device_type/$build_id.plist ]]; then
+        rm -f "$build_id.plist"
+
+        if [[ $device_proc == 7 && $target_vers_maj == 10 ]]; then
+            cp -v "../resources/manifest/BuildManifest_${device_type}_10.3.3.plist" BuildManifest.plist
+        elif [[ $build_id == "$device_target_build" ]]; then
+            file_extract_from_archive "$ipsw_path.ipsw" BuildManifest.plist
+        elif [[ -n $restore_ipsw ]]; then
+            file_extract_from_archive "$restore_ipsw" BuildManifest.plist
+        fi
+
+        if [[ ! -s BuildManifest.plist ]]; then
+            download_with_pzb "$ipsw_url" BuildManifest.plist "$build_id.plist"
+        fi
+
+        if [[ ! -s BuildManifest.plist ]]; then
+            error "An error occurred preparing BuildManifest. Please run the script again"
+        fi
+
+        mv -v BuildManifest.plist "../saved/$device_type/$build_id.plist"
     fi
-    cp ../saved/$device_type/$build_id.plist tmp/BuildManifest.plist
-    if [[ $? != 0 ]]; then
-        rm ../saved/$device_type/$build_id.plist
+
+    if ! cp -v "../saved/$device_type/$build_id.plist" tmp/BuildManifest.plist; then
+        rm -f "../saved/$device_type/$build_id.plist"
         error "An error occurred copying manifest. Please run the script again"
     fi
-    log "Manifest: ../saved/$device_type/$build_id.plist"
+
     restore_manifest="tmp/BuildManifest.plist"
 
-    # Baseband
     if [[ $restore_baseband != 0 ]]; then
+        log "Preparing Baseband"
         restore_baseband_check="../saved/baseband/$restore_baseband"
-        if [[ -e $restore_baseband_check ]]; then
-            if [[ $baseband_sha1 != "$($sha1sum $restore_baseband_check | awk '{print $1}')" ]]; then
-                rm $restore_baseband_check
+
+        if [[ -s $restore_baseband_check ]]; then
+            if [[ $baseband_sha1 != "$("$sha1sum" "$restore_baseband_check" | awk '{print $1}')" ]]; then
+                rm -f "$restore_baseband_check"
             fi
         fi
-        if [[ ! -e $restore_baseband_check ]]; then
-            download_with_pzb "$ipsw_url" Firmware/$restore_baseband $restore_baseband
-            if [[ $baseband_sha1 != "$($sha1sum $restore_baseband | awk '{print $1}')" ]]; then
-                error "Downloading/verifying baseband failed. Please run the script again"
+
+        if [[ ! -s $restore_baseband_check ]]; then
+            if [[ $build_id == "$device_target_build" ]]; then
+                file_extract_from_archive "$ipsw_path.ipsw" "Firmware/$restore_baseband"
+            elif [[ -n $restore_ipsw ]]; then
+                file_extract_from_archive "$restore_ipsw" "Firmware/$restore_baseband"
             fi
-            mv $restore_baseband $restore_baseband_check
+
+            if [[ -s $restore_baseband ]]; then
+                if [[ $baseband_sha1 != "$("$sha1sum" "$restore_baseband" | awk '{print $1}')" ]]; then
+                    rm -f "$restore_baseband"
+                fi
+            fi
+
+            if [[ ! -s $restore_baseband ]]; then
+                download_with_pzb "$ipsw_url" "Firmware/$restore_baseband" "$restore_baseband"
+
+                if [[ ! -s $restore_baseband || $baseband_sha1 != "$("$sha1sum" "$restore_baseband" | awk '{print $1}')" ]]; then
+                    error "Downloading/verifying baseband failed. Please run the script again"
+                fi
+            fi
+
+            mkdir -p ../saved/baseband
+            if ! mv -v "$restore_baseband" "$restore_baseband_check"; then
+                error "An error occurred saving baseband. Please run the script again"
+            fi
         fi
-        cp $restore_baseband_check tmp/bbfw.tmp
-        if [[ $? != 0 ]]; then
-            rm $restore_baseband_check
+
+        if ! cp -v "$restore_baseband_check" tmp/bbfw.tmp; then
+            rm -f "$restore_baseband_check"
             error "An error occurred copying baseband. Please run the script again"
         fi
-        log "Baseband: $restore_baseband_check"
+
         restore_baseband="tmp/bbfw.tmp"
     fi
 
-    # SEP
     if (( device_proc > device_proc_32bit )); then
+        log "Preparing SEP"
         restore_sep="sep-firmware.$device_model.RELEASE"
-        if [[ ! -e ../saved/$device_type/$restore_sep-$build_id.im4p ]]; then
-            download_with_pzb "$ipsw_url" Firmware/all_flash/$restore_sep.im4p $restore_sep.im4p
-            mv $restore_sep.im4p ../saved/$device_type/$restore_sep-$build_id.im4p
+        restore_sep_check="../saved/$device_type/$restore_sep-$build_id.im4p"
+
+        if [[ ! -s $restore_sep_check ]]; then
+            if [[ $build_id == "$device_target_build" ]]; then
+                file_extract_from_archive "$ipsw_path.ipsw" "Firmware/all_flash/$restore_sep.im4p"
+            elif [[ -n $restore_ipsw ]]; then
+                file_extract_from_archive "$restore_ipsw" "Firmware/all_flash/$restore_sep.im4p"
+            fi
+
+            if [[ ! -s $restore_sep.im4p ]]; then
+                download_with_pzb "$ipsw_url" "Firmware/all_flash/$restore_sep.im4p" "$restore_sep.im4p"
+            fi
+
+            if [[ ! -s $restore_sep.im4p ]]; then
+                error "Downloading SEP failed. Please run the script again"
+            fi
+
+            if ! mv -v "$restore_sep.im4p" "$restore_sep_check"; then
+                error "An error occurred saving SEP. Please run the script again"
+            fi
         fi
-        restore_sep="$restore_sep-$build_id.im4p"
-        cp ../saved/$device_type/$restore_sep .
-        if [[ $? != 0 ]]; then
-            rm ../saved/$device_type/$restore_sep
+
+        if ! cp -v "$restore_sep_check" .; then
+            rm -f "$restore_sep_check"
             error "An error occurred copying SEP. Please run the script again"
         fi
-        log "SEP: ../saved/$device_type/$restore_sep"
+
+        restore_sep="$restore_sep-$build_id.im4p"
     fi
 }
 
