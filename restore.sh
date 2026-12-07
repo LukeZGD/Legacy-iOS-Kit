@@ -6388,7 +6388,7 @@ restore_download_bbsep() {
         restore_baseband_check="../saved/baseband/$restore_baseband"
 
         if [[ -s $restore_baseband_check ]]; then
-            if [[ $baseband_sha1 != "$("$sha1sum" "$restore_baseband_check" | awk '{print $1}')" ]]; then
+            if [[ $baseband_sha1 != "$($sha1sum "$restore_baseband_check" | awk '{print $1}')" ]]; then
                 rm -f "$restore_baseband_check"
             fi
         fi
@@ -6407,7 +6407,7 @@ restore_download_bbsep() {
             fi
 
             if [[ -s $restore_baseband ]]; then
-                if [[ $baseband_sha1 != "$("$sha1sum" "$restore_baseband" | awk '{print $1}')" ]]; then
+                if [[ $baseband_sha1 != "$($sha1sum "$restore_baseband" | awk '{print $1}')" ]]; then
                     rm -f "$restore_baseband"
                 fi
             fi
@@ -6415,7 +6415,7 @@ restore_download_bbsep() {
             if [[ ! -s $restore_baseband ]]; then
                 download_with_pzb "$ipsw_url" "Firmware/$restore_baseband" "$restore_baseband"
 
-                if [[ ! -s $restore_baseband || $baseband_sha1 != "$("$sha1sum" "$restore_baseband" | awk '{print $1}')" ]]; then
+                if [[ ! -s $restore_baseband || $baseband_sha1 != "$($sha1sum "$restore_baseband" | awk '{print $1}')" ]]; then
                     error "Downloading/verifying baseband failed. Please run the script again"
                 fi
             fi
