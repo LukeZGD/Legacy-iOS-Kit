@@ -6487,7 +6487,7 @@ restore_download_bbsep() {
                 error "An error occurred saving SEP. Please run the script again"
             fi
         fi
-        restore_sep="$restore_sep-$build_id.im4p"
+        restore_sep="$restore_sep.im4p"
     fi
 }
 
