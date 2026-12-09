@@ -3711,9 +3711,18 @@ ipsw_prepare_jailbreak() {
             [432].* ) JBFiles+=("$jelbrek/fstab_old.tar");;
             *       ) JBFiles+=("$jelbrek/fstab_rw.tar");;
         esac
-        JBFiles+=("freeze.tar")
         if (( target_vers_maj >= 3 )); then
-            JBFiles+=("$jelbrek/melder.tar")
+            cp $jelbrek/freeze.tar.gz .
+            gzip -d freeze.tar.gz
+            JBFiles+=("freeze.tar" "$jelbrek/melder.tar")
+        else # ios 2
+            if [[ ! -s ../saved/bootstrap.tar.gz ]]; then
+                file_download https://github.com/LukeZGD/Legacy-iOS-Kit-Keys/releases/download/a/bootstrap.tar.gz bootstrap.tar.gz eb5e8d6267b65a27fd35960a09ecb393c9f7cd30
+                mv bootstrap.tar.gz ../saved/
+            fi
+            cp  ../saved/bootstrap.tar.gz .
+            gzip -d bootstrap.tar.gz
+            JBFiles+=("bootstrap.tar" "$jelbrek/melderlite.tar")
         fi
         if [[ $ipsw_stashing != 1 ]]; then
             JBFiles+=("$jelbrek/nostash.tar")
@@ -3747,8 +3756,6 @@ ipsw_prepare_jailbreak() {
         if [[ $device_type == "iPhone3,3" && $target_vers_maj == 4 ]]; then
             JBFiles+=("$jelbrek/bspqmishim.tar")
         fi
-        cp $jelbrek/freeze.tar.gz .
-        gzip -d freeze.tar.gz
     fi
     ExtraArgs+=" -S $system_partition_add"
     if [[ $ipsw_hacktivate == 1 ]]; then
@@ -3762,6 +3769,9 @@ ipsw_prepare_jailbreak() {
         ExtraArgs+=" -memory"
     fi
     ExtraArgs+=" -ramdiskgrow 10"
+    if [[ $target_vers_maj == 2 || $device_target_vers == "3.0"* ]]; then
+        ExtraArgs+=" --old-img3-decrypt"
+    fi
     if [[ $device_use_bb != 0 && $device_type != "$device_disable_bbupdate" ]]; then
         ExtraArgs+=" -bbupdate"
     elif [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
@@ -4046,6 +4056,17 @@ ipsw_prepare_systemversion() {
     tar -cvf systemversion.tar System
 }
 
+ipsw_prepare_bundle_replacekernel() {
+    local proc="s5l8900x"
+    [[ $device_type == "iPod2,1" ]] && proc="s5l8720x"
+    echo "<key>Core Files Installation</key><array><dict>" >> $NewPlist
+    echo "<key>Action</key><string>ReplaceKernel</string>" >> $NewPlist
+    echo "<key>File</key><string>kernelcache.release.$proc</string>" >> $NewPlist
+    echo "<key>Name</key><string>KernelCache</string>" >> $NewPlist
+    echo "<key>Path</key><string>System/Library/Caches/com.apple.kernelcaches/kernelcache.$proc</string>" >> $NewPlist
+    echo "</dict></array>" >> $NewPlist
+}
+
 ipsw_prepare_bundle() {
     device_fw_key_check $1
     local ipsw_p="$ipsw_path"
@@ -4188,7 +4209,13 @@ ipsw_prepare_bundle() {
         echo "<key>FilesystemPatches</key><dict>" >> $NewPlist
         echo "<key>Hacktivation</key><array><dict>" >> $NewPlist
         echo "<key>Action</key><string>Patch</string><key>File</key><string>usr/libexec/lockdownd</string>" >> $NewPlist
-        echo "<key>Patch</key><string>lockdownd.patch</string></dict></array></dict>" >> $NewPlist
+        echo "<key>Patch</key><string>lockdownd.patch</string></dict></array>" >> $NewPlist
+        [[ $target_vers_maj == 2 ]] && ipsw_prepare_bundle_replacekernel
+        echo "</dict>" >> $NewPlist
+    elif [[ $target_vers_maj == 2 ]]; then
+        echo "<key>FilesystemPatches</key><dict>" >> $NewPlist
+        ipsw_prepare_bundle_replacekernel
+        echo "</dict>" >> $NewPlist
     else
         echo "<key>FilesystemPatches</key><dict/>" >> $NewPlist # ipsw segfaults if this is missing lol
     fi
@@ -4248,13 +4275,9 @@ ipsw_prepare_bundle() {
             elif [[ $device_type == "iPod2,1" && $device_target_vers == "3.1.3" ]]; then
                 : # dont patch iboot/kcache for new bootrom ipod2,1 3.1.3
             elif [[ $device_proc == 1 ]]; then
-                if [[ $device_target_vers == "3.1"* || $target_vers_maj == 4 ]]; then
-                    ipsw_prepare_keys KernelCache $1
-                fi
-                if [[ $target_vers_maj == 3 ]]; then
-                    ipsw_prepare_keys iBoot $1
-                    ipsw_prepare_keys LLB $1
-                fi
+                ipsw_prepare_keys KernelCache $1
+                ipsw_prepare_keys iBoot $1
+                ipsw_prepare_keys LLB $1
                 if (( target_vers_maj <= 3 )); then
                     ipsw_prepare_keys WTF2 $1
                 fi
@@ -6259,14 +6282,7 @@ ipsw_prepare_s5l8900() {
     mv "$ipsw_custom.ipsw" temp.ipsw
 
     if [[ $target_vers_maj == 2 ]]; then
-        ipsw_prepare_patchcomp iBSS
-        ipsw_prepare_patchcomp iBoot
-        ipsw_prepare_patchcomp Kernelcache
-        ipsw_prepare_patchcomp LLB
         ipsw_prepare_patchcomp RestoreRamdisk
-
-    elif [[ $device_target_vers == "3.0"* ]]; then
-        ipsw_prepare_patchcomp Kernelcache
 
     elif [[ $target_vers_maj == 4 ]]; then
         ipsw_prepare_patchcomp iBoot
@@ -9928,7 +9944,7 @@ menu_restore_more() {
             [[ $device_type == "iPod1,1" ]] && menu_items+=("3.1.1") || menu_items+=("3.1")
             # [[ $device_type == iPhone* ]] && menu_items+=("3.0.1")
             # menu_items+=("3.0")
-            # menu_items+=("2.2.1" "2.2" "2.1" "2.0.2" "2.0.1" "2.0")
+            menu_items+=("2.2.1" "2.2" "2.1" "2.0.2" "2.0.1" "2.0")
         fi
         menu_items+=("Go Back")
         menu_print_info
