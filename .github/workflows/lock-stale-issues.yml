@@ -1,4 +1,4 @@
-name: Lock Stale Issues
+name: Lock Stale Issues, PRs, and Discussions
 
 on:
   schedule:
@@ -8,13 +8,14 @@ on:
 
 permissions:
   issues: write
+  discussions: write
 
 jobs:
-  lock-stale-issues:
+  lock-stale:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Lock issues inactive for over 1 month
+      - name: Lock stale issues and pull requests
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -23,19 +24,101 @@ jobs:
 
           cutoff=$(date -u -d '1 month ago' '+%Y-%m-%dT%H:%M:%SZ')
 
-          echo "Locking issues last updated before $cutoff"
+          echo "Locking issues and PRs last updated before $cutoff"
 
           gh api --paginate \
             "repos/$GH_REPO/issues?state=all&per_page=100" \
-            --jq '.[] | select(.pull_request == null) |
+            --jq '.[] |
               select(.locked == false) |
-              [.number, .updated_at] | @tsv' |
-          while IFS="$(printf '\t')" read -r number updated; do
+              [.number, .title, .updated_at, (.pull_request != null)] | @tsv' |
+          while IFS="$(printf '\t')" read -r number title updated is_pr; do
             if [[ "$updated" < "$cutoff" ]]; then
-              echo "Locking issue #$number (last updated: $updated)"
+              if [[ "$is_pr" == "true" ]]; then
+                echo "Locking PR #$number: $title (updated: $updated)"
+              else
+                echo "Locking issue #$number: $title (updated: $updated)"
+              fi
 
               gh api --method PUT \
                 "repos/$GH_REPO/issues/$number/lock" \
                 -f lock_reason=resolved
             fi
+          done
+
+      - name: Lock stale discussions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          cutoff=$(date -u -d '1 month ago' '+%Y-%m-%dT%H:%M:%SZ')
+          owner="${GH_REPO%%/*}"
+          repo="${GH_REPO#*/}"
+
+          echo "Locking discussions last updated before $cutoff"
+
+          cursor=""
+
+          while true; do
+            if [[ -n "$cursor" ]]; then
+              after_args=(-f after="$cursor")
+            else
+              after_args=()
+            fi
+
+            response=$(gh api graphql \
+              -f query='
+                query($owner: String!, $repo: String!, $after: String) {
+                  repository(owner: $owner, name: $repo) {
+                    discussions(first: 100, after: $after) {
+                      pageInfo {
+                        hasNextPage
+                        endCursor
+                      }
+                      nodes {
+                        id
+                        number
+                        title
+                        updatedAt
+                        locked
+                      }
+                    }
+                  }
+                }' \
+              -f owner="$owner" \
+              -f repo="$repo" \
+              "${after_args[@]}")
+
+            echo "$response" | jq -r \
+              --arg cutoff "$cutoff" '
+                .data.repository.discussions.nodes[] |
+                select(.locked == false) |
+                select(.updatedAt < $cutoff) |
+                [.id, .number, .title, .updatedAt] | @tsv
+              ' |
+            while IFS="$(printf '\t')" read -r id number title updated; do
+              echo "Locking discussion #$number: $title (updated: $updated)"
+
+              gh api graphql \
+                -f query='
+                  mutation($id: ID!) {
+                    lockLockable(input: { lockableId: $id }) {
+                      lockedRecord {
+                        ... on Discussion {
+                          number
+                          locked
+                        }
+                      }
+                    }
+                  }' \
+                -f id="$id"
+            done
+
+            has_next=$(echo "$response" | jq -r \
+              '.data.repository.discussions.pageInfo.hasNextPage')
+            cursor=$(echo "$response" | jq -r \
+              '.data.repository.discussions.pageInfo.endCursor // empty')
+
+            [[ "$has_next" == "true" ]] || break
           done
