@@ -4092,44 +4092,44 @@ ipsw_prepare_bundle() {
 
     log "Generating firmware bundle for $device_type-$vers ($build) $1..."
 
-    if [[ $device_proc != 1 ]] || (( target_vers_maj >= 4 )); then
-        file_extract_from_archive "$ipsw_p.ipsw" BuildManifest.plist
-    fi
+    log "Extract Restore.plist and manifest"
+    file_extract_from_archive "$ipsw_p.ipsw" Restore.plist
     file_extract_from_archive "$ipsw_p.ipsw" $all_flash/manifest
     mv manifest $FirmwareBundle/
 
-    local ramdisk_name
-    [[ -s BuildManifest.plist ]] && ramdisk_name="$($PlistBuddy -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" BuildManifest.plist | tr -d '"')"
-    [[ -z $ramdisk_name ]] && ramdisk_name=$(echo "$key" | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .filename')
-    ramdisk_name="${ramdisk_name%%.dmg*}.dmg"
+    log "Extract and decrypt ramdisk"
+    local ramdisk_name="$($PlistBuddy -c "Print RestoreRamDisks:User" Restore.plist | tr -d '"')"
     local RamdiskIV=$(echo "$key" | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .iv')
     local RamdiskKey=$(echo "$key" | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .key')
     file_extract_from_archive "$ipsw_p.ipsw" $ramdisk_name
     "$dir/xpwntool" $ramdisk_name Ramdisk.raw -iv $RamdiskIV -k $RamdiskKey
-    "$dir/hfsplus" Ramdisk.raw extract usr/local/share/restore/options.$device_model.plist
-    if [[ ! -s options.$device_model.plist ]]; then
-        rm options.$device_model.plist
-        "$dir/hfsplus" Ramdisk.raw extract usr/local/share/restore/options.plist
-        mv options.plist options.$device_model.plist
-    fi
-    if [[ ! -s options.$device_model.plist ]] && (( target_vers_maj >= 4 )); then
-        error "Failed to extract options plist from restore ramdisk. Probably an issue with firmware keys."
-    fi
+
     if (( target_vers_maj <= 3 )); then
         root_size=750
         [[ $device_proc == 1 ]] && root_size=420
         [[ $device_type == "iPod2,1" ]] && root_size=450
+
     else
+        log "Get options.$device_model.plist"
+        "$dir/hfsplus" Ramdisk.raw extract usr/local/share/restore/options.$device_model.plist
+        if [[ ! -s options.$device_model.plist ]]; then
+            log "No options.$device_model.plist. Fallback: Get options.plist"
+            rm -f options.$device_model.plist
+            "$dir/hfsplus" Ramdisk.raw extract usr/local/share/restore/options.plist
+            mv options.plist options.$device_model.plist
+        fi
+        if [[ ! -s options.$device_model.plist ]]; then
+            error "Failed to extract options plist from restore ramdisk."
+        fi
+
         root_size="$($PlistBuddy -c "Print SystemPartitionSize" options.$device_model.plist | tr -d '"')"
     fi
+
     log "root_size: $root_size"
-    local rootfs_name
-    [[ -s BuildManifest.plist ]] && rootfs_name="$($PlistBuddy -c "Print BuildIdentities:0:Manifest:OS:Info:Path" BuildManifest.plist | tr -d '"')"
-    [[ -z $rootfs_name ]] && rootfs_name="$(echo "$key" | $jq -j '.keys[] | select(.image == "RootFS") | .filename')"
-    rootfs_name="${rootfs_name%%.dmg*}.dmg"
+    local rootfs_name="$($PlistBuddy -c "Print SystemRestoreImages:User" Restore.plist | tr -d '"')"
     local rootfs_key="$(echo "$key" | $jq -j '.keys[] | select(.image == "RootFS") | .key')"
     if [[ -z $rootfs_key ]]; then
-        error "Issue with firmware keys: Failed getting RootFS. Check The Apple Wiki or your wikiproxy"
+        error "Issue with firmware keys: Failed getting RootFS key."
     fi
     echo '<plist><dict>' > $NewPlist
     echo "<key>Filename</key><string>$ipsw_p.ipsw</string>" >> $NewPlist
@@ -9811,7 +9811,9 @@ menu_restore() {
         else
             print " > Main Menu > Restore/Downgrade"
             if [[ $device_proc == 1 ]]; then
-                print "* Select \"Other (Custom IPSW)\" to restore to other iOS versions (1.x to 3.0.x)"
+                local lower="1.x"
+                [[ $device_type == "iPhone1,2" ]] && lower="2.x"
+                print "* Select \"Other (Custom IPSW)\" to restore to other iOS versions ($lower to 3.0.x)"
                 echo
             elif [[ $device_type == "iPod2,1" && $device_newbr == 0 ]]; then
                 print "* Select \"Other (Custom IPSW)\" to restore to other iOS versions (2.1.1 to 3.0)"
