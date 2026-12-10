@@ -4052,7 +4052,7 @@ ipsw_prepare_bundle() {
     local key="$device_fw_key"
     local vers="$device_target_vers"
     local build="$device_target_build"
-    local root_size
+    local root_size=1000
     local daibutsu
     FirmwareBundle="FirmwareBundles/"
     if [[ $1 == "daibutsu" ]]; then
@@ -4118,11 +4118,11 @@ ipsw_prepare_bundle() {
             "$dir/hfsplus" Ramdisk.raw extract usr/local/share/restore/options.plist
             mv options.plist options.$device_model.plist
         fi
-        if [[ ! -s options.$device_model.plist ]]; then
-            error "Failed to extract options plist from restore ramdisk."
+        if [[ -s options.$device_model.plist ]]; then
+            root_size="$($PlistBuddy -c "Print SystemPartitionSize" options.$device_model.plist | tr -d '"')"
+        else
+            warn "No options.plist. Using fallback root size"
         fi
-
-        root_size="$($PlistBuddy -c "Print SystemPartitionSize" options.$device_model.plist | tr -d '"')"
     fi
 
     log "root_size: $root_size"
