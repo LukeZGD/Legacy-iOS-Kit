@@ -37,6 +37,7 @@ These binaries use the same source on Linux and macOS.
 | img4                 | https://github.com/LukeZGD/img4lib |
 | img4tool             | https://github.com/LukeZGD/img4tool |
 | inetcat              | https://github.com/LukeZGD/idevicerestore |
+| ios5nandpatcher      | https://github.com/evi0s/ios5nandpatcher |
 | iproxy               | https://github.com/LukeZGD/idevicerestore |
 | ipsw                 | https://github.com/LukeZGD/daibutsuCFW |
 | ipx_restored_patcher | https://gist.github.com/LukeZGD/244d7dc3f07ec98a4505e4084c5dbf6b |

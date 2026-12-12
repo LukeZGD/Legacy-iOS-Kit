@@ -215,4 +215,8 @@ mv kerneldiff linux/aarch64/
 gcc kerneldiff.c -o kerneldiff
 mv kerneldiff linux/x86_64/
 
+git clone --filter=blob:none https://github.com/evi0s/ios5nandpatcher
+aarch64-linux-gnu-gcc -O2 -static ios5nandpatcher/*.c -o linux/aarch64/ios5nandpatcher
+gcc -O2 -static ios5nandpatcher/*.c -o linux/x86_64/ios5nandpatcher
+
 chmod +x linux/aarch64/* linux/x86_64/*

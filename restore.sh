@@ -4696,6 +4696,11 @@ patch_iboot() {
     if [[ ! -s iBoot.pwned ]]; then
         error "Failed to patch iBoot."
     fi
+    if [[ $device_type == "iPhone4,1" && $device_target_vers == "5.1"* ]]; then
+        # later 4s hardware: single-ce nand on one fmi bus, ios 6 partition table with pool partitions
+        "$dir/ios5nandpatcher" iBoot.pwned iBoot.nand || warn "Failed to patch iBoot for later iPhone 4S NAND."
+        [[ -s iBoot.nand ]] && mv iBoot.nand iBoot.pwned
+    fi
     "$dir/xpwntool" iBoot.pwned iBoot -t iBoot.orig
     if [[ $device_type == "iPad1,1" || $device_type == "iPhone5,"* ]]; then
         # ibec
@@ -6027,6 +6032,19 @@ ipsw_prepare_powder() {
                 zip -r0 temp.ipsw $all_flash/iBoot*.img3
             ;;
         esac
+    fi
+    if [[ $device_type == "iPhone4,1" && $device_target_vers == "5.1"* ]]; then
+        # same for the kernelcache, plus the nand reset on wake
+        local kernel_iv=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "Kernelcache") | .iv')
+        local kernel_key=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "Kernelcache") | .key')
+        file_extract_from_archive temp.ipsw kernelcache.release.n94
+        mv kernelcache.release.n94 kernelcache.orig
+        "$dir/xpwntool" kernelcache.orig kernelcache.dec -iv $kernel_iv -k $kernel_key
+        "$dir/ios5nandpatcher" kernelcache.dec kernelcache.patched || warn "Failed to patch kernelcache for later iPhone 4S NAND."
+        if [[ -s kernelcache.patched ]]; then
+            "$dir/xpwntool" kernelcache.patched kernelcache.release.n94 -t kernelcache.orig -iv $kernel_iv -k $kernel_key
+            zip -r0 temp.ipsw kernelcache.release.n94
+        fi
     fi
     ipsw_prepare_battery_images
     ipsw_prepare_logos_add

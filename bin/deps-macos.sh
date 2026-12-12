@@ -23,6 +23,9 @@ lipo -create -output output/jq jq.x86_64 jq.arm64
 curl -LO https://gist.github.com/LukeZGD/8c719b613ca28d6883552437bdd500de/raw/e8f8ffa505265af2fac6a555670cacd24680ca8e/kerneldiff.c
 cc -O kerneldiff.c -o output/kerneldiff -arch x86_64 -arch arm64
 
+git clone --filter=blob:none https://github.com/evi0s/ios5nandpatcher
+cc -O2 ios5nandpatcher/*.c -o output/ios5nandpatcher -arch x86_64 -arch arm64
+
 curl -LO https://github.com/ncruces/zenity/releases/download/v0.10.14/zenity_macos.zip
 unzip zenity_macos.zip
 mv zenity output/
