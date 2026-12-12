@@ -9084,6 +9084,9 @@ menu_main() {
             fi
             menu_items+=("App Management")
         fi
+        if [[ $device_mode == "none" ]]; then
+            menu_items+=("Sideload IPA")
+        fi
         if [[ $device_mode == "Normal" || $device_mode == "none" ]]; then
             menu_items+=("Data Management")
         fi
@@ -9355,40 +9358,43 @@ menu_ipa() {
 
     ipa_path=
     while [[ -z "$mode" && -z "$back" ]]; do
-        menu_items=("Select IPA")
-        menu_print_info
-        if [[ $1 == "Install IPA (appinst)" ]]; then
-            print "* Make sure that appinst and OpenSSH are installed on your device."
-        elif [[ $1 == "Install IPA (ideviceinstaller)" ]]; then
-            print "* Make sure that AppSync is installed on your device, if the IPA you are installing is cracked."
-        else
-            print "* Sideload IPA is for iOS 6 and newer. Sideloading will require an Apple ID."
-            print "* Your Apple ID and password will only be sent to Apple servers."
-            print "* Make sure that your iOS device is connected to the Internet."
-            if [[ $platform == "linux" ]] && (( device_vers_maj >= 9 )); then
-                print "* There are 2 options for sideloading, \"using Plumesign\" is recommended."
-            fi
-            print "* If you have AppSync installed, or are installing an app with a valid"
-            print "  signature, go to App Management -> Install IPA (ideviceinstaller) or (appinst) instead."
-            if [[ $device_unactivated == 1 ]]; then
-                echo
-                warn "Device is not activated. Sideload IPA option is not available."
-                pause
-                break
-            fi
-        fi
-        echo
-        if [[ -n $ipa_path ]]; then
-            print "* Selected IPA: $ipa_path"
-            if [[ $1 == "Sideload"* ]]; then
-                menu_items+=("Install IPA using Plumesign")
+        menu_items=()
+        if [[ $device_mode == "Normal" ]]; then
+            menu_items=("Select IPA")
+            menu_print_info
+            if [[ $1 == "Install IPA (appinst)" ]]; then
+                print "* Make sure that appinst and OpenSSH are installed on your device."
+            elif [[ $1 == "Install IPA (ideviceinstaller)" ]]; then
+                print "* Make sure that AppSync is installed on your device, if the IPA you are installing is cracked."
             else
-                menu_items+=("Install IPA")
+                print "* Sideload IPA is for iOS 6 and newer. Sideloading will require an Apple ID."
+                print "* Your Apple ID and password will only be sent to Apple servers."
+                print "* Make sure that your iOS device is connected to the Internet."
+                if [[ $platform == "linux" ]] && (( device_vers_maj >= 9 )); then
+                    print "* There are 2 options for sideloading, \"using Plumesign\" is recommended."
+                fi
+                print "* If you have AppSync installed, or are installing an app with a valid"
+                print "  signature, go to App Management -> Install IPA (ideviceinstaller) or (appinst) instead."
+                if [[ $device_unactivated == 1 ]]; then
+                    echo
+                    warn "Device is not activated. Sideload IPA option is not available."
+                    pause
+                    break
+                fi
             fi
-        elif [[ $1 == "Install"* ]]; then
-            print "* Select IPA file(s) to install (multiple selection)"
-        else
-            print "* Select IPA file to install"
+            echo
+            if [[ -n $ipa_path ]]; then
+                print "* Selected IPA: $ipa_path"
+                if [[ $1 == "Sideload"* ]]; then
+                    menu_items+=("Install IPA using Plumesign")
+                else
+                    menu_items+=("Install IPA")
+                fi
+            elif [[ $1 == "Install"* ]]; then
+                print "* Select IPA file(s) to install (multiple selection)"
+            else
+                print "* Select IPA file to install"
+            fi
         fi
         if [[ $1 == "Sideload"* ]]; then
             menu_items+=("Manage Plumesign Accounts")
@@ -9487,7 +9493,7 @@ menu_plumesign_accounts() {
                     menu_items+=("$a")
                 done
                 menu_items+=("Go Back")
-                print "* Select account to use:"
+                input "Select account to use:"
                 select_option "${menu_items[@]}"
                 selected="${menu_items[$?]}"
                 case $selected in
@@ -9875,13 +9881,11 @@ menu_ipsw_downloader() {
         fi
         menu_items+=("Go Back")
         menu_print_info
-        if [[ $1 == "ipsw" ]]; then
-            print " > Main Menu > Misc Utilities > Create Custom IPSW > IPSW Downloader"
-        elif (( device_proc >= device_proc_unsupported )); then
-            print " > Main Menu > Misc Utilities > IPSW Downloader"
-        else
-            print " > Main Menu > Restore/Downgrade > IPSW Downloader"
-        fi
+        case $1 in
+            misc ) print " > Main Menu > Misc Utilities > IPSW Downloader";;
+            ipsw ) print " > Main Menu > Misc Utilities > Create Custom IPSW > IPSW Downloader";;
+            *    ) print " > Main Menu > Restore/Downgrade > IPSW Downloader";;
+        esac
         print "* To know more about build version, go here: https://theapplewiki.com/wiki/Firmware"
         if [[ -n $build ]]; then
             print "* Build Version entered: $build"
@@ -11291,9 +11295,8 @@ menu_miscutilities() {
         fi
         if (( device_proc <= device_proc_32bit )) || [[ $device_usbliter8 == 1 ]]; then
             menu_items+=("Create Custom IPSW")
-        else
-            menu_items+=("IPSW Downloader")
         fi
+        menu_items+=("IPSW Downloader")
         if [[ $branch_current == "main" ]]; then
             menu_items+=("Switch to test branch")
         else
@@ -11366,7 +11369,7 @@ menu_miscutilities() {
                 fi
             ;;
             "Deactivate Device" ) device_deactivate;;
-            "IPSW Downloader" ) menu_ipsw_downloader "$1";;
+            "IPSW Downloader" ) menu_ipsw_downloader misc;;
             "Go Back" ) back=1;;
         esac
     done
