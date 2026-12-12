@@ -5959,7 +5959,7 @@ ipsw_prepare_powder() {
         if [[ $target_vers_maj == 9 ]]; then
             ExtraArr[0]+="9"
         fi
-        if [[ $ipsw_jailbreak == 1 && $target_vers_maj == 7 ]]; then
+        if [[ $ipsw_jailbreak == 1 && $target_vers_maj != 7 ]]; then
             bootargs+=" cs_enforcement_disable=1 amfi_get_out_of_my_way=1 amfi=0xff"
         fi
         ExtraArr+=("-b" "$bootargs")
