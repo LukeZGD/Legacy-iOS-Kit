@@ -4477,6 +4477,13 @@ ipsw_prepare_32bit() {
     if [[ $device_actrec == 1 ]]; then
         ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
     fi
+    if [[ $device_type == "iPhone4,1" && $target_vers_maj == 5 && $device_type != "$device_disable_bbupdate" ]]; then
+        # ios 5 looks for the personalized baseband firmware here, the restore writes it to the ios 6+ path
+        mkdir -p usr/standalone/firmware
+        ln -s ../../local/standalone/firmware/Baseband/Trek/Trek-personalized.zip usr/standalone/firmware/Trek-personalized.zip
+        tar -cvf trek-personalized.tar usr/standalone/firmware
+        JBFiles+=("trek-personalized.tar")
+    fi
     if [[ $hacktivate_dap == 1 ]]; then
         ExtraArgs+=" $jelbrek/hacktivate_dap.tar"
     elif [[ -s "$hacktivate_patch" ]]; then
@@ -5984,6 +5991,13 @@ ipsw_prepare_powder() {
     fi
     if [[ $device_actrec == 1 ]]; then
         ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
+    fi
+    if [[ $device_type == "iPhone4,1" && $target_vers_maj == 5 && $device_type != "$device_disable_bbupdate" ]]; then
+        # ios 5 looks for the personalized baseband firmware here, the restore writes it to the ios 6+ path
+        mkdir -p usr/standalone/firmware
+        ln -s ../../local/standalone/firmware/Baseband/Trek/Trek-personalized.zip usr/standalone/firmware/Trek-personalized.zip
+        tar -cvf trek-personalized.tar usr/standalone/firmware
+        JBFiles+=("trek-personalized.tar")
     fi
     ipsw_prepare_partition_script
     if [[ $hacktivate_dap == 1 ]]; then
