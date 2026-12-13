@@ -3833,15 +3833,25 @@ ipsw_prepare_keys() {
 
     local iv=$(echo $fw_key | $jq -j '.keys[] | select(.image == "'$getcomp'") | .iv')
     local key=$(echo $fw_key | $jq -j '.keys[] | select(.image == "'$getcomp'") | .key')
-    if [[ -z $name && $device_proc != 1 ]]; then
-        error "Issue with firmware keys: Failed getting $getcomp. Check The Apple Wiki or your wikiproxy"
+
+    if [[ $comp == iB* && -z $name ]]; then
+        local ext="dfu"
+        local vers_maj=$target_vers_maj
+        local model="${device_model}ap"
+        if [[ $comp == "iBoot" ]]; then
+            ext="img3"
+        fi
+        if [[ $2 == "base" ]]; then
+            vers_maj=$(echo "$device_base_vers" | cut -d. -f1)
+        fi
+        if (( vers_maj >= 8 )); then
+            model="$device_model"
+        fi
+        name="$getcomp.$model.RELEASE.$ext"
     fi
 
     case $comp in
         "iBSS" | "iBEC" )
-            if [[ -z $name ]]; then
-                name="$getcomp.${device_model}ap.RELEASE.dfu"
-            fi
             echo "<key>$comp</key><dict><key>File</key><string>Firmware/dfu/$name</string>" >> $NewPlist
             if [[ -n $iv && -n $key ]]; then
                 echo "<key>IV</key><string>$iv</string><key>Key</key><string>$key</string>" >> $NewPlist
@@ -3861,10 +3871,12 @@ ipsw_prepare_keys() {
         ;;
 
         "RestoreRamdisk" )
+            [[ -s Restore.plist && -z $name ]] && name="$($PlistBuddy -c "Print RestoreRamDisks:User" Restore.plist | tr -d '"')"
             echo "<key>Restore Ramdisk</key><dict><key>File</key><string>$name</string><key>IV</key><string>$iv</string><key>Key</key><string>$key</string>" >> $NewPlist
         ;;
 
-        "RestoreDeviceTree" | "RestoreLogo" )
+        "RestoreDeviceTree" ) # | "RestoreLogo" )
+            [[ -z $name ]] && name="DeviceTree.${device_model}ap.img3"
             echo "<key>$comp</key><dict><key>File</key><string>$all_flash/$name</string><key>IV</key><string>$iv</string><key>Key</key><string>$key</string><key>DecryptPath</key><string>Downgrade/$comp</string>" >> $NewPlist
         ;;
 
@@ -3882,8 +3894,8 @@ ipsw_prepare_keys() {
         ;;
 
         "LLB" )
-            name="LLB.${device_model}ap.RELEASE"
-            echo "<key>$comp</key><dict><key>File</key><string>$all_flash/$name.img3</string><key>Patch</key><string>$name.patch</string>" >> $NewPlist
+            name="LLB.${device_model}ap.RELEASE.img3"
+            echo "<key>$comp</key><dict><key>File</key><string>$all_flash/$name</string><key>Patch</key><string>$name.patch</string>" >> $NewPlist
         ;;
 
         "WTF2" )
@@ -4092,10 +4104,11 @@ ipsw_prepare_bundle() {
 
     log "Generating firmware bundle for $device_type-$vers ($build) $1..."
 
-    log "Extract plists and manifest"
-    if [[ $device_proc != 1 ]] || (( target_vers_maj >= 4 )); then
+    if [[ $device_proc != 1 && $device_type != "iPod2,1" ]] || (( target_vers_maj >= 4 )); then
+        log "Extract BuildManifest.plist"
         file_extract_from_archive "$ipsw_p.ipsw" BuildManifest.plist
     fi
+    log "Extract Restore.plist and manifest"
     file_extract_from_archive "$ipsw_p.ipsw" Restore.plist
     file_extract_from_archive "$ipsw_p.ipsw" $all_flash/manifest
     mv manifest $FirmwareBundle/
