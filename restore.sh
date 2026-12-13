@@ -4092,7 +4092,10 @@ ipsw_prepare_bundle() {
 
     log "Generating firmware bundle for $device_type-$vers ($build) $1..."
 
-    log "Extract Restore.plist and manifest"
+    log "Extract plists and manifest"
+    if (( target_vers_maj >= 4 )); then
+        file_extract_from_archive "$ipsw_p.ipsw" BuildManifest.plist
+    fi
     file_extract_from_archive "$ipsw_p.ipsw" Restore.plist
     file_extract_from_archive "$ipsw_p.ipsw" $all_flash/manifest
     mv manifest $FirmwareBundle/
