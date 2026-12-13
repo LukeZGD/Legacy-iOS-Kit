@@ -8,6 +8,7 @@ on:
 
 permissions:
   issues: write
+  pull-requests: write
   discussions: write
 
 jobs:
@@ -52,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          cutoff=$(date -u -d '1 month ago' '+%Y-%m-%dT%H:%M:%SZ')
+          cutoff=$(date -u -d '3 months ago' '+%Y-%m-%dT%H:%M:%SZ')
           owner="${GH_REPO%%/*}"
           repo="${GH_REPO#*/}"
 
