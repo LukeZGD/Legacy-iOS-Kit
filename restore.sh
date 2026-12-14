@@ -9135,9 +9135,6 @@ menu_main() {
             fi
             menu_items+=("App Management")
         fi
-        if [[ $device_mode == "none" ]]; then
-            menu_items+=("Sideload IPA")
-        fi
         if [[ $device_mode == "Normal" || $device_mode == "none" ]]; then
             menu_items+=("Data Management")
         fi
@@ -9533,7 +9530,10 @@ menu_plumesign_accounts() {
         menu_print_info
         print "* Selected Account: $selected_account"
         echo
-        print " > Main Menu > Sideload IPA > Manage Plumesign Accounts"
+        case $1 in
+            misc ) print " > Misc Utilities > Manage Plumesign Accounts";;
+            *    ) print " > Main Menu > Sideload IPA > Manage Plumesign Accounts";;
+        esac
         input "Select an option:"
         select_option "${menu_items[@]}"
         selected="${menu_items[$?]}"
@@ -11347,7 +11347,7 @@ menu_miscutilities() {
         if (( device_proc <= device_proc_32bit )) || [[ $device_usbliter8 == 1 ]]; then
             menu_items+=("Create Custom IPSW")
         fi
-        menu_items+=("IPSW Downloader")
+        menu_items+=("IPSW Downloader" "Manage Plumesign Accounts")
         if [[ $branch_current == "main" ]]; then
             menu_items+=("Switch to test branch")
         else
@@ -11421,6 +11421,7 @@ menu_miscutilities() {
             ;;
             "Deactivate Device" ) device_deactivate;;
             "IPSW Downloader" ) menu_ipsw_downloader misc;;
+            "Manage Plumesign Accounts" ) menu_plumesign_accounts misc;;
             "Go Back" ) back=1;;
         esac
     done
