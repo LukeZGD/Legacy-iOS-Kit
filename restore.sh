@@ -676,14 +676,17 @@ set_tool_paths() {
 
 install_udev_rules() {
     local rule="/etc/udev/rules.d/99-libirecovery.rules"
-    [[ -s $rule ]] && return
+    local content='SUBSYSTEM=="usb", ATTR{idVendor}=="05ac", MODE:="0666", TAG+="uaccess"'
+
+    [[ -f $rule ]] && cmp -s "$rule" <(echo "$content") && return
+
     log "Setting up udev rules..."
     if [[ $live_session != 1 && $device_disable_usbmuxd == 1 ]]; then
         print "* Enter your user password when prompted"
         print "* Your password input may not be visible, but it is still being entered."
     fi
-    $sudo mkdir -p $(dirname $rule)
-    echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="05ac", MODE:="0666", TAG+="uaccess"' | $sudo tee $rule
+    $sudo mkdir -p "$(dirname "$rule")"
+    echo "$content" | $sudo tee "$rule"
     $sudo udevadm control --reload-rules
     $sudo udevadm trigger -s usb
 }
@@ -3894,8 +3897,8 @@ ipsw_prepare_keys() {
         ;;
 
         "LLB" )
-            name="LLB.${device_model}ap.RELEASE.img3"
-            echo "<key>$comp</key><dict><key>File</key><string>$all_flash/$name</string><key>Patch</key><string>$name.patch</string>" >> $NewPlist
+            name="LLB.${device_model}ap.RELEASE"
+            echo "<key>$comp</key><dict><key>File</key><string>$all_flash/$name.img3</string><key>Patch</key><string>$name.patch</string>" >> $NewPlist
         ;;
 
         "WTF2" )
