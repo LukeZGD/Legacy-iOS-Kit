@@ -495,6 +495,8 @@ set_tool_paths() {
 
         sudo="/usr/bin/sudo"
         local sudo_version="$("$sudo" -V 2>&1)"
+        use_doas=
+
         if [[ "$sudo_version" == sudo-rs* ]]; then
             if [[ -s "$sudo.ws" ]]; then
                 log "sudo-rs detected. Switching to sudo.ws"
@@ -502,6 +504,13 @@ set_tool_paths() {
             else
                 warn "sudo-rs detected and no sudo.ws. Hopefully your sudo-rs is 0.2.12 or newer"
             fi
+        elif [[ "$sudo_version" == *"Sudo version"* ]]; then
+            : # good, this is sudo.ws
+        elif command -v doas >/dev/null 2>&1; then
+            log "doas detected. Switching to doas"
+            device_sudoloop= # disable sudoloop if enabled
+            sudo="$(command -v doas)"
+            use_doas=1
         fi
 
         if [[ $device_sudoloop == 1 ]]; then
@@ -541,7 +550,11 @@ set_tool_paths() {
                 #$sudo killall usbmuxd 2>/dev/null
                 #sleep 1
                 log "Running usbmuxd"
-                $sudo -b $dir/usbmuxd -pf &>../saved/usbmuxd.log
+                if [[ $use_doas == 1 ]]; then
+                    doas sh -c 'exec "$1/usbmuxd" -pf >../saved/usbmuxd.log 2>&1 &' _ "$dir"
+                else
+                    $sudo -b "$dir/usbmuxd" -pf &>../saved/usbmuxd.log
+                fi
             else
                 warn "Detected existing tmp folder(s), there might be other Legacy iOS Kit instance(s) running"
                 warn "Not running usbmuxd"
