@@ -508,7 +508,6 @@ set_tool_paths() {
             : # good, this is sudo.ws
         elif command -v doas >/dev/null 2>&1; then
             log "doas detected. Switching to doas"
-            device_sudoloop= # disable sudoloop if enabled
             sudo="$(command -v doas)"
             use_doas=1
         fi
