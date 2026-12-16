@@ -89,7 +89,7 @@ clean_usbmuxd() {
                 print "* Enter your user password when prompted"
                 print "* Your password input may not be visible, but it is still being entered."
             fi
-            $sudo -v
+            $sudo true
         fi
     fi
     if [[ $device_sudoloop == 1 ]]; then
@@ -518,8 +518,8 @@ set_tool_paths() {
                 print "* Enter your user password when prompted"
                 print "* Your password input may not be visible, but it is still being entered."
             fi
-            $sudo -v
-            #(while true; do $sudo -v; sleep 60; done) &
+            $sudo true
+            #(while true; do $sudo true; sleep 60; done) &
             sudoloop_pid=$!
             a6meowing="$sudo "
             futurerestore="$sudo LD_LIBRARY_PATH=$LD_LIBRARY_PATH "
