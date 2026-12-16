@@ -3116,7 +3116,10 @@ ipsw_preference_set() {
     fi
     if [[ $device_type == AppleTV[23]* ]]; then
         :
-    elif (( device_proc > device_proc_32bit )) || [[ $device_target_vers == "$device_latest_vers" && $ipsw_canjailbreak != 1 && $ipsw_gasgauge_patch != 1 ]]; then
+    elif (( device_proc > device_proc_32bit )) ||
+         [[ $device_target_vers == "$device_latest_vers" &&
+            $ipsw_canjailbreak != 1 && $ipsw_gasgauge_patch != 1 &&
+            $device_target_powder != 1 ]]; then
         return
     fi
 
@@ -6832,7 +6835,10 @@ device_buttons() {
     if [[ $device_jailbrokenselected == 1 ]]; then
         device_enter_mode kDFU
         return
-    elif [[ $device_mode != "Normal" || $device_type == "iPod4,1" ]] || (( device_vers_maj <= 4 )); then
+    elif [[ $device_mode == "Normal" && $device_type == "iPod4,1" ]] && (( device_vers_maj <= 5 )); then
+        device_enter_mode pwnDFU
+        return
+    elif [[ $device_mode != "Normal" ]] || (( device_vers_maj <= 4 )); then
         device_enter_mode pwnDFU
         return
     fi
@@ -6959,7 +6965,7 @@ restore_deviceprepare() {
             elif [[ $device_target_other != 1 && $device_target_powder != 1 ]]; then
                 shsh_save
             fi
-            if [[ $device_target_vers == "$device_latest_vers" && $ipsw_gasgauge_patch != 1 ]]; then
+            if [[ $device_target_vers == "$device_latest_vers" && $ipsw_jailbreak != 1 && $ipsw_gasgauge_patch != 1 ]]; then
                 device_enter_mode Recovery
             else
                 device_buttons
