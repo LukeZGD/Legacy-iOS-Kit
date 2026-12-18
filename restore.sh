@@ -3109,7 +3109,7 @@ patch_ibec() {
     log "Decrypting iBEC..."
     "$dir/reimagine" $name.orig $name.dec $(img3_decrypt_args $name.orig $iv $key) -r
     log "Patching iBEC..."
-    "$dir/kairos" $name.dec $name.patched --rsa --ticket -b "rd=md0 -v amfi=0xff cs_enforcement_disable=1" -c "go" $address
+    "$dir/kairos" $name.dec $name.patched --rsa --ticket -b "rd=md0 serial=3 amfi=0xff cs_enforcement_disable=1" -c "go" $address
     "$dir/reimagine" $name.patched pwnediBEC.dfu -t $name.orig
     rm $name.dec $name.orig $name.patched
     cp -v pwnediBEC.dfu ../saved/$device_type/
@@ -5143,7 +5143,7 @@ ipsw_prepare_specialios7() {
         "$dir/reimagine" iBEC.patched $ipsw_custom/Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu -t iBEC.orig
     else # iPod4,1
         log "Patch restore iBEC"
-        "$dir/kairos" iBEC.dec iBEC.patched --rsa --debug --ticket -b "rd=md0 -v nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1"
+        "$dir/kairos" iBEC.dec iBEC.patched --rsa --debug --ticket -b "rd=md0 serial=3 nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1"
         "$dir/img3maker" -f iBEC.patched -o $ipsw_custom/Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu -t ibec
         local bootargs="pio-error=0"
         [[ $ipsw_verbose == 1 ]] && bootargs+=" -v"
@@ -5672,7 +5672,7 @@ ipsw_prepare_multipatch() {
                 ticket="--ticket"
             fi
             log "Patch $getcomp"
-            ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 -v nand-enable-reformat=1 amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
+            ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 serial=3 nand-enable-reformat=1 amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
             "$dir/reimagine" $getcomp.patched ${path}$name -t $getcomp.orig
             if [[ $target_vers_maj == 10 ]]; then
                 cp ${path}$name ${path}$getcomp.iphone5.RELEASE.dfu
@@ -5846,7 +5846,7 @@ ipsw_prepare_ios4patches() {
         if [[ $getcomp == "iBEC" ]] && (( target_vers_maj >= 5 )); then
             ticket="--ticket"
         fi
-        ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 -v nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1 pio-error=0"
+        ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 serial=3 nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1 pio-error=0"
         "$dir/reimagine" $getcomp.patched ${path}$name -t $getcomp.orig
     done
 }
@@ -7996,7 +7996,7 @@ device_ramdisk() {
             if [[ $1 == "justboot" ]]; then
                 "$dir/kairos" iBEC.raw iBEC.patched --rsa -b "$device_bootargs"
             else
-                "$dir/kairos" iBEC.raw iBEC.patched --rsa --debug -b "rd=md0 -v amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
+                "$dir/kairos" iBEC.raw iBEC.patched --rsa --debug -b "rd=md0 serial=3 amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
             fi
             "$dir/reimagine" iBEC.patched iBEC -t iBEC.dec
         fi
@@ -8357,6 +8357,7 @@ device_ramdisk_setnvram() {
     log "Sending commands for setting NVRAM variables..."
     $ssh -p $ssh_port root@127.0.0.1 "nvram -c; nvram boot-partition=$rec"
     if [[ $rec == 2 ]]; then
+        $ssh -p $ssh_port root@127.0.0.1 "nvram debug-uarts=3"
         case $device_type in
             iPad1,1 | iPhone3,1 | iPod3,1 )
                 if [[ $device_type != "iPhone3,1" ]]; then

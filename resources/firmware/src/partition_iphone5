@@ -54,6 +54,7 @@ mount_hfs /dev/disk0s1s4 /mnt2
 
 nvram -c
 nvram boot-partition=2
+nvram debug-uarts=3
 nvram boot-ramdisk="/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/disk.dmg"
 
 dd of=/mnt2/iBEC if=/mnt1/iBoot bs=512k
