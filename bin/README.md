@@ -19,7 +19,6 @@ These binaries use the same source on Linux and macOS.
 | gaster               | https://github.com/LukeZGD/gaster |
 | gilbertjb            | https://github.com/g1lbertJB/g1lbertJB |
 | hfsplus              | https://github.com/LukeZGD/daibutsuCFW |
-| iBoot32Patcher       | https://github.com/LukeZGD/iBoot32Patcher |
 | iBoot64Patcher      | https://github.com/LukeZGD/iBoot64Patcher |
 | ibootim              | https://github.com/LukeZGD/ibootim |
 | ibootpatch2         | https://github.com/LukeZGD/ibootpatch2 |
@@ -37,13 +36,13 @@ These binaries use the same source on Linux and macOS.
 | img4                 | https://github.com/LukeZGD/img4lib |
 | img4tool             | https://github.com/LukeZGD/img4tool |
 | inetcat              | https://github.com/LukeZGD/idevicerestore |
-| ios5nandpatcher      | https://github.com/evi0s/ios5nandpatcher |
 | iproxy               | https://github.com/LukeZGD/idevicerestore |
 | ipsw                 | https://github.com/LukeZGD/daibutsuCFW |
 | ipx_restored_patcher | https://gist.github.com/LukeZGD/244d7dc3f07ec98a4505e4084c5dbf6b |
 | irecovery            | https://github.com/LukeZGD/idevicerestore |
 | jq                   | https://jqlang.org |
-| Kernel64Patcher     | https://github.com/LukeZGD/Kernel64Patcher |
+| kairos               | https://github.com/justtestingafewthings/kairos |
+| Kernel64Patcher     | https://github.com/justtestingafewthings/Kernel64Patcher |
 | kerneldiff           | https://gist.github.com/LukeZGD/8c719b613ca28d6883552437bdd500de |
 | KPlooshFinder        | https://github.com/LukeZGD/KPlooshFinder |
 | ldid                | https://github.com/ProcursusTeam/ldid/releases/tag/v2.1.5-procursus7 |
@@ -53,6 +52,7 @@ These binaries use the same source on Linux and macOS.
 | primepwn             | https://github.com/LukeZGD/primepwn |
 | pwnedDFU               | https://github.com/LukeZGD/iPwnder32 |
 | pzb                  | https://github.com/LukeZGD/partialzipbrowser |
+| reimagine            | https://github.com/justtestingafewthings/reimagine |
 | restoredpatcher     | https://gist.github.com/LukeZGD/d7c529aa5ef6e665cfbba5053ea7dc5b |
 | sepfix | https://github.com/pwnerblu/surrealra1n/blob/development/sep-bridge/ascm-bridge-a12-a13.c |
 | sshpass              | https://github.com/LukeZGD/sshpass |
@@ -60,7 +60,6 @@ These binaries use the same source on Linux and macOS.
 | trustcache          | https://github.com/LukeZGD/trustcache |
 | tsschecker           | https://github.com/1Conan/tsschecker/releases/tag/440 |
 | validate             | https://github.com/LukeZGD/powdersn0w_pub |
-| xpwntool             | https://github.com/LukeZGD/daibutsuCFW |
 
 ### Linux
 

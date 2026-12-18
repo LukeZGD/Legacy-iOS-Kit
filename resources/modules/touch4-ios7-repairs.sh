@@ -32,7 +32,7 @@ touch4_ios7_kernel() {
     local target="$2"
     local work="touch4-ios7-kernel"
     mkdir -p "$work" "$(dirname "$target")"
-    "$dir/xpwntool" "$source" "$work/original" || error "Cannot decode iPod4,1 kernelcache."
+    "$dir/reimagine" "$source" "$work/original" -x -r || error "Cannot decode iPod4,1 kernelcache."
     if touch4_ios7_hash "$work/original" "fbfdd4e26ea6d8027957502faf16b13a551121fd"; then
         [[ $source != "$target" ]] && cp "$source" "$target"
         return 0
@@ -42,8 +42,8 @@ touch4_ios7_kernel() {
     log "Applying iPod4,1 CS42L59 audio patch"
     $bspatch "$work/original" "$work/patched" "$touch4_ios7_assets/kernel.patch" || error "Cannot patch iPod4,1 kernel."
     touch4_ios7_hash "$work/patched" "fbfdd4e26ea6d8027957502faf16b13a551121fd" || error "Patched kernel verification failed."
-    "$dir/xpwntool" "$work/patched" "$work/kernelcache" -t "$source" || error "Cannot pack iPod4,1 kernelcache."
-    "$dir/xpwntool" "$work/kernelcache" "$work/check" || error "Cannot verify iPod4,1 kernelcache."
+    img3_kernel_repack "$work/patched" "$work/kernelcache" "$source" || error "Cannot pack iPod4,1 kernelcache."
+    "$dir/reimagine" "$work/kernelcache" "$work/check" -x -r || error "Cannot verify iPod4,1 kernelcache."
     touch4_ios7_hash "$work/check" "fbfdd4e26ea6d8027957502faf16b13a551121fd" || error "Kernelcache round trip failed."
     mv "$work/kernelcache" "$target" || error "Cannot save repaired kernelcache."
 }
@@ -88,7 +88,7 @@ touch4_ios7_cached_ipsw() {
     [[ $(cat "$stamp") == "$touch4_ios7_bundle_sha1 $($sha1sum "$image" | awk '{print $1}')" ]] || return 1
     # Recover the exact boot cache from this validated IPSW, even if saved/ was cleared.
     unzip -p "$image" kernelcache.release.n81 > touch4-ios7-cached-kernel || return 1
-    "$dir/xpwntool" touch4-ios7-cached-kernel touch4-ios7-cached-raw >/dev/null 2>&1 || return 1
+    "$dir/reimagine" touch4-ios7-cached-kernel touch4-ios7-cached-raw -x -r >/dev/null 2>&1 || return 1
     touch4_ios7_hash touch4-ios7-cached-raw "fbfdd4e26ea6d8027957502faf16b13a551121fd" || return 1
     cp touch4-ios7-cached-kernel "$kernel" || error "Cannot recover saved iPod4,1 kernelcache."
     echo "device_target_build=11D257" > "../saved/touch4-ios7/$device_ecid"

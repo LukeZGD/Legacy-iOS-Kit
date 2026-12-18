@@ -37,10 +37,18 @@ rm -rf *.zip
 curl -LO https://github.com/LukeZGD/daibutsuCFW/releases/download/latest/xpwn_linux-aarch64.zip
 curl -LO https://github.com/LukeZGD/daibutsuCFW/releases/download/latest/xpwn_linux-x86_64.zip
 unzip xpwn_linux-aarch64.zip
-mv bin/xpwntool bin/hfsplus bin/ipsw bin/dmg linux/aarch64/
+mv bin/hfsplus bin/ipsw bin/dmg linux/aarch64/
 rm -rf bin
 unzip xpwn_linux-x86_64.zip
-mv bin/xpwntool bin/hfsplus bin/ipsw bin/dmg linux/x86_64/
+mv bin/hfsplus bin/ipsw bin/dmg linux/x86_64/
+rm -rf bin *.zip
+
+curl -LO https://github.com/justtestingafewthings/reimagine/releases/download/latest/reimagine_linux-aarch64.zip
+curl -LO https://github.com/justtestingafewthings/reimagine/releases/download/latest/reimagine_linux-x86_64.zip
+unzip reimagine_linux-aarch64.zip
+mv bin/reimagine linux/aarch64/
+unzip reimagine_linux-x86_64.zip
+mv bin/reimagine linux/x86_64/
 rm -rf bin *.zip
 
 curl -LO https://github.com/LukeZGD/futurerestore/releases/download/latest/futurerestore_new_linux-aarch64.zip
@@ -75,13 +83,13 @@ unzip g1lbertJB-linux-x86_64-v1.1.3.zip -d tmp
 mv tmp/gilbertjb tmp/usbmuxd linux/x86_64/
 rm -rf tmp *.zip
 
-curl -LO https://github.com/LukeZGD/iBoot32Patcher/releases/download/latest/iBoot32Patcher_linux-aarch64.zip
-curl -LO https://github.com/LukeZGD/iBoot32Patcher/releases/download/latest/iBoot32Patcher_linux-x86_64.zip
-unzip iBoot32Patcher_linux-aarch64.zip
-mv iBoot32Patcher linux/aarch64/
-unzip iBoot32Patcher_linux-x86_64.zip
-mv iBoot32Patcher linux/x86_64/
-rm -rf *.zip
+curl -LO https://github.com/justtestingafewthings/kairos/releases/download/latest/kairos_linux-aarch64.zip
+curl -LO https://github.com/justtestingafewthings/kairos/releases/download/latest/kairos_linux-x86_64.zip
+unzip kairos_linux-aarch64.zip
+mv bin/kairos linux/aarch64/
+unzip kairos_linux-x86_64.zip
+mv bin/kairos linux/x86_64/
+rm -rf bin *.zip
 
 curl -LO https://github.com/LukeZGD/ibootim/releases/download/latest/ibootim_linux-aarch64.zip
 curl -LO https://github.com/LukeZGD/ibootim/releases/download/latest/ibootim_linux-x86_64.zip
@@ -215,8 +223,12 @@ mv kerneldiff linux/aarch64/
 gcc kerneldiff.c -o kerneldiff
 mv kerneldiff linux/x86_64/
 
-git clone --filter=blob:none https://github.com/evi0s/ios5nandpatcher
-aarch64-linux-gnu-gcc -O2 -static ios5nandpatcher/*.c -o linux/aarch64/ios5nandpatcher
-gcc -O2 -static ios5nandpatcher/*.c -o linux/x86_64/ios5nandpatcher
+curl -LO https://github.com/justtestingafewthings/Kernel64Patcher/releases/download/latest/Kernel64Patcher_linux-aarch64.zip
+curl -LO https://github.com/justtestingafewthings/Kernel64Patcher/releases/download/latest/Kernel64Patcher_linux-x86_64.zip
+unzip Kernel64Patcher_linux-aarch64.zip
+mv bin/Kernel64Patcher linux/aarch64/
+unzip Kernel64Patcher_linux-x86_64.zip
+mv bin/Kernel64Patcher linux/x86_64/
+rm -rf bin *.zip
 
 chmod +x linux/aarch64/* linux/x86_64/*

@@ -3046,6 +3046,25 @@ download_comp() {
     fi
 }
 
+img3_decrypt_args() {
+    # usage: img3_decrypt_args <file> <iv> <key>
+    # A4 img3s are decrypted with the GID key, only for images of the same device
+    if [[ $(head -c 4 "$1") == "3gmI" ]]; then
+        "$dir/reimagine" "$1" -b >/dev/null 2>&1 || return 0
+        [[ $device_proc == 4 ]] && echo "--8930-gid" && return
+    fi
+    [[ -n $2 && -n $3 ]] && echo "-iv $2 -k $3"
+}
+
+img3_kernel_repack() {
+    # usage: img3_kernel_repack <kernel> <output> <template>
+    # -t alone leaves the kernel uncompressed
+    "$dir/reimagine" "$1" "$2.raw" -t "$3" && "$dir/reimagine" "$2.raw" "$2" -c
+    local ret=$?
+    rm -f "$2.raw"
+    return $ret
+}
+
 patch_ibss() {
     # creates file pwnediBSS to be sent to device
     local build_id
@@ -3061,10 +3080,10 @@ patch_ibss() {
     local iv=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "iBSS") | .iv')
     local key=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "iBSS") | .key')
     log "Decrypting iBSS..."
-    "$dir/xpwntool" iBSS iBSS.dec -iv $iv -k $key
+    "$dir/reimagine" iBSS iBSS.dec $(img3_decrypt_args iBSS $iv $key) -r
     log "Patching iBSS..."
-    "$dir/iBoot32Patcher" iBSS.dec pwnediBSS --rsa
-    "$dir/xpwntool" pwnediBSS pwnediBSS.dfu -t iBSS
+    "$dir/kairos" iBSS.dec pwnediBSS --rsa
+    "$dir/reimagine" pwnediBSS pwnediBSS.dfu -t iBSS
     cp -v pwnediBSS pwnediBSS.dfu ../saved/$device_type/
 }
 
@@ -3086,10 +3105,10 @@ patch_ibec() {
     fi
     mv iBEC $name.orig
     log "Decrypting iBEC..."
-    "$dir/xpwntool" $name.orig $name.dec -iv $iv -k $key
+    "$dir/reimagine" $name.orig $name.dec $(img3_decrypt_args $name.orig $iv $key) -r
     log "Patching iBEC..."
-    "$dir/iBoot32Patcher" $name.dec $name.patched --rsa --ticket -b "rd=md0 -v amfi=0xff cs_enforcement_disable=1" -c "go" $address
-    "$dir/xpwntool" $name.patched pwnediBEC.dfu -t $name.orig
+    "$dir/kairos" $name.dec $name.patched --rsa --ticket -b "rd=md0 -v amfi=0xff cs_enforcement_disable=1" -c "go" $address
+    "$dir/reimagine" $name.patched pwnediBEC.dfu -t $name.orig
     rm $name.dec $name.orig $name.patched
     cp -v pwnediBEC.dfu ../saved/$device_type/
 }
@@ -4136,7 +4155,7 @@ ipsw_prepare_bundle() {
     local RamdiskIV=$(echo "$key" | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .iv')
     local RamdiskKey=$(echo "$key" | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .key')
     file_extract_from_archive "$ipsw_p.ipsw" $ramdisk_name
-    "$dir/xpwntool" $ramdisk_name Ramdisk.raw -iv $RamdiskIV -k $RamdiskKey
+    "$dir/reimagine" $ramdisk_name Ramdisk.raw $(img3_decrypt_args $ramdisk_name $RamdiskIV $RamdiskKey) -r
 
     if (( target_vers_maj <= 3 )); then
         root_size=750
@@ -4707,6 +4726,67 @@ ipsw_bbreplace() {
     zip -r0 temp.ipsw Firmware/$device_use_bb BuildManifest.plist
 }
 
+ipsw_nand_chips_flag() {
+    case $device_type in
+        iPhone3,* | iPod4,1 ) [[ $target_vers_maj == 4 ]] && echo "--nand-chips";;
+        iPad2,[123] ) [[ $device_target_vers == "4.3"* || $device_target_vers == "5.0"* ]] && echo "--nand-chips";;
+    esac
+}
+
+ipsw_ppn_pools_flag() {
+    case $device_type in
+        iPhone4,1 | iPad2,* | iPad3,[123] ) [[ $target_vers_maj == 5 ]] && echo "--ppn-pools";;
+    esac
+}
+
+ipsw_prepare_later_nand() {
+    local flags="$(ipsw_nand_chips_flag) $(ipsw_ppn_pools_flag)"
+    local ibec="Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu"
+    local iv
+    local key
+    if [[ -n ${flags// } ]]; then
+        log "Patch restore iBEC for later NAND: $flags"
+        iv=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "iBEC") | .iv')
+        key=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "iBEC") | .key')
+        file_extract_from_archive temp.ipsw $ibec
+        mv $(basename $ibec) iBEC.orig
+        "$dir/reimagine" iBEC.orig iBEC.dec $(img3_decrypt_args iBEC.orig $iv $key) -r
+        "$dir/kairos" iBEC.dec iBEC.nand $flags || warn "Failed to patch restore iBEC for later NAND."
+        if [[ -s iBEC.nand ]]; then
+            mkdir -p Firmware/dfu
+            "$dir/reimagine" iBEC.nand $ibec -t iBEC.orig
+            zip -r0 temp.ipsw $ibec
+        fi
+    fi
+    [[ -z $(ipsw_ppn_pools_flag) ]] && return
+    local kernel_name=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "Kernelcache") | .filename')
+    iv=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "Kernelcache") | .iv')
+    key=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "Kernelcache") | .key')
+    log "Patch kernelcache for later PPN NAND"
+    file_extract_from_archive temp.ipsw $kernel_name
+    mv $kernel_name kernelcache.orig
+    "$dir/reimagine" kernelcache.orig kernelcache.dec $(img3_decrypt_args kernelcache.orig $iv $key) -x -r
+    "$dir/Kernel64Patcher" kernelcache.dec kernelcache.patched --ppn-pools || warn "Failed to patch kernelcache for later PPN NAND."
+    if [[ -s kernelcache.patched ]]; then
+        img3_kernel_repack kernelcache.patched $kernel_name kernelcache.orig
+        zip -r0 temp.ipsw $kernel_name
+    fi
+}
+
+ipsw_patch_ibec_nand() {
+    # usage: ipsw_patch_ibec_nand <comp> <kairos args...>
+    local comp=$1
+    local nand=
+    shift
+    [[ $comp == "iBEC" ]] && nand=$(ipsw_nand_chips_flag)
+    rm -f $comp.patched
+    "$dir/kairos" $comp.dec $comp.patched "$@" $nand
+    if [[ ! -s $comp.patched && -n $nand ]]; then
+        warn "No room for later NAND chips in $comp, restoring later hardware may fail."
+        "$dir/kairos" $comp.dec $comp.patched "$@"
+    fi
+}
+
 patch_iboot() {
     device_fw_key_check
     local iboot_name=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "iBoot") | .filename')
@@ -4717,7 +4797,7 @@ patch_iboot() {
     fi
     local rsa="--rsa"
     log "Patch iBoot: $*"
-    if [[ $1 == "--logo" ]]; then
+    if [[ $1 == "--retag" ]]; then
         iboot_name="${iboot_name/iBoot/iBoot2}"
         rsa=
         file_extract_from_archive temp.ipsw $all_flash/$iboot_name
@@ -4725,17 +4805,16 @@ patch_iboot() {
         file_extract_from_archive "$ipsw_path.ipsw" $all_flash/$iboot_name
     fi
     mv $iboot_name iBoot.orig
-    "$dir/xpwntool" iBoot.orig iBoot.dec -iv $iboot_iv -k $iboot_key
-    "$dir/iBoot32Patcher" iBoot.dec iBoot.pwned $rsa "$@"
+    "$dir/reimagine" iBoot.orig iBoot.dec $(img3_decrypt_args iBoot.orig $iboot_iv $iboot_key) -r
+    "$dir/kairos" iBoot.dec iBoot.pwned $rsa "$@" $(ipsw_nand_chips_flag)
     if [[ ! -s iBoot.pwned ]]; then
         error "Failed to patch iBoot."
     fi
-    if [[ $device_type == "iPhone4,1" && $device_target_vers == "5.1"* ]]; then
-        # later 4s hardware: single-ce nand on one fmi bus, ios 6 partition table with pool partitions
-        "$dir/ios5nandpatcher" iBoot.pwned iBoot.nand || warn "Failed to patch iBoot for later iPhone 4S NAND."
+    if [[ -n $(ipsw_ppn_pools_flag) ]]; then
+        "$dir/kairos" iBoot.pwned iBoot.nand --ppn-pools || warn "Failed to patch iBoot for later PPN NAND."
         [[ -s iBoot.nand ]] && mv iBoot.nand iBoot.pwned
     fi
-    "$dir/xpwntool" iBoot.pwned iBoot -t iBoot.orig
+    "$dir/reimagine" iBoot.pwned iBoot -t iBoot.orig
     if [[ $device_type == "iPad1,1" || $device_type == "iPhone5,"* ]]; then
         # ibec
         echo "0000010: 6365" | xxd -r - iBoot
@@ -4745,7 +4824,7 @@ patch_iboot() {
         echo "0000010: 626F" | xxd -r - iBoot
         echo "0000020: 626F" | xxd -r - iBoot
     fi
-    "$dir/xpwntool" iBoot.pwned $iboot_name -t iBoot -iv $iboot_iv -k $iboot_key
+    "$dir/reimagine" iBoot.pwned $iboot_name -t iBoot
 }
 
 ipsw_patch_file() {
@@ -4808,26 +4887,26 @@ ipsw_prepare_ios4multipart() {
         fi
         case $getcomp in
             "DeviceTree" )
-                "$dir/xpwntool" $name $ipsw_custom_part1/Downgrade/RestoreDeviceTree -iv $iv -k $key -decrypt
+                "$dir/reimagine" $name $ipsw_custom_part1/Downgrade/RestoreDeviceTree $(img3_decrypt_args $name $iv $key)
             ;;
             "Kernelcache" )
                 cp $name $ipsw_custom_part1/
-                "$dir/xpwntool" $name $ipsw_custom_part1/Downgrade/RestoreKernelCache -iv $iv -k $key -decrypt
+                "$dir/reimagine" $name $ipsw_custom_part1/Downgrade/RestoreKernelCache $(img3_decrypt_args $name $iv $key)
             ;;
             * )
                 mv $name $getcomp.orig
-                "$dir/xpwntool" $getcomp.orig $getcomp.dec -iv $iv -k $key
+                "$dir/reimagine" $getcomp.orig $getcomp.dec $(img3_decrypt_args $getcomp.orig $iv $key) -r
             ;;
         esac
     done
 
     log "Patch iBSS"
-    "$dir/iBoot32Patcher" iBSS.dec iBSS.patched --rsa
-    "$dir/xpwntool" iBSS.patched $ipsw_custom_part1/Firmware/dfu/iBSS.${device_model}ap.RELEASE.dfu -t iBSS.orig
+    "$dir/kairos" iBSS.dec iBSS.patched --rsa
+    "$dir/reimagine" iBSS.patched $ipsw_custom_part1/Firmware/dfu/iBSS.${device_model}ap.RELEASE.dfu -t iBSS.orig
 
     log "Patch iBEC"
-    "$dir/iBoot32Patcher" iBEC.dec iBEC.patched --rsa --ticket -b "rd=md0 -v nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1"
-    "$dir/xpwntool" iBEC.patched $ipsw_custom_part1/Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu -t iBEC.orig
+    "$dir/kairos" iBEC.dec iBEC.patched --rsa --ticket -b "rd=md0 -v nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1"
+    "$dir/reimagine" iBEC.patched $ipsw_custom_part1/Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu -t iBEC.orig
 
     log "Manifest plist"
     if [[ $vers == "$device_base_vers" ]]; then
@@ -4871,7 +4950,7 @@ ipsw_prepare_ios4multipart() {
     ipsw_patch_file ramdisk.dec usr/sbin asr asr.patch
 
     log "Repack Restore Ramdisk"
-    "$dir/xpwntool" ramdisk.dec $ipsw_custom_part1/$ramdisk_name -t RestoreRamdisk.orig
+    "$dir/reimagine" ramdisk.dec $ipsw_custom_part1/$ramdisk_name -t RestoreRamdisk.orig
 
     log "Extract all_flash from $device_base_vers base"
     file_extract_from_archive "$ipsw_base_path.ipsw" Firmware/all_flash/\* $all_flash2
@@ -4880,7 +4959,7 @@ ipsw_prepare_ios4multipart() {
     rm -f $all_flash2/DeviceTree.${device_model}ap.img3
     file_extract_from_archive "$ipsw_path.ipsw" $all_flash/DeviceTree.${device_model}ap.img3 $all_flash2
 
-    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--logo4")
+    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--retag" "logo" "log4")
     case $device_target_vers in
         4.2.9 | 4.2.10 ) :;;
         * ) ExtraArr+=("--433");;
@@ -4907,7 +4986,7 @@ ipsw_prepare_ios4multipart() {
 
     log "Add APTicket to all_flash"
     cat "$shsh_path" | sed '64,$d' | sed -ne '/<data>/,/<\/data>/p' | sed -e "s/<data>//" | sed "s/<\/data>//" | tr -d '[:space:]' | base64 --decode > apticket.der
-    "$dir/xpwntool" apticket.der $all_flash2/applelogoT.img3 -t ../resources/firmware/src/scab_template.img3
+    "$dir/reimagine" apticket.der $all_flash2/applelogoT.img3 -t ../resources/firmware/src/scab_template.img3
     echo "applelogoT.img3" >> $all_flash2/manifest
 
     log "AppleLogo"
@@ -5048,19 +5127,19 @@ ipsw_prepare_specialios7() {
         case $getcomp in
             "DeviceTree" )
                 cp $name $all_flash2/
-                "$dir/xpwntool" $name $ipsw_custom/Downgrade/RestoreDeviceTree -iv $iv -k $key -decrypt
+                "$dir/reimagine" $name $ipsw_custom/Downgrade/RestoreDeviceTree $(img3_decrypt_args $name $iv $key)
             ;;
             "Kernelcache" )
-                "$dir/xpwntool" $name $ipsw_custom/Downgrade/RestoreKernelCache -iv $iv -k $key -decrypt
+                "$dir/reimagine" $name $ipsw_custom/Downgrade/RestoreKernelCache $(img3_decrypt_args $name $iv $key)
             ;;
             "AppleLogo" )
                 cp $name $all_flash2/
-                "$dir/xpwntool" $name $ipsw_custom/Downgrade/RestoreLogo -iv $iv -k $key -decrypt
+                "$dir/reimagine" $name $ipsw_custom/Downgrade/RestoreLogo $(img3_decrypt_args $name $iv $key)
             ;;
             "iBSS" | "iBEC" | "iBoot" | "RestoreRamdisk" )
                 [[ $getcomp == "iBoot" ]] && cp $name $all_flash2/
                 mv $name $getcomp.orig
-                "$dir/xpwntool" $getcomp.orig $getcomp.dec -iv $iv -k $key
+                "$dir/reimagine" $getcomp.orig $getcomp.dec $(img3_decrypt_args $getcomp.orig $iv $key) -r
             ;;
             * ) mv $name $all_flash2/;;
         esac
@@ -5071,24 +5150,24 @@ ipsw_prepare_specialios7() {
     mv manifest $all_flash2/
 
     log "Patch iBSS"
-    "$dir/iBoot32Patcher" iBSS.dec iBSS.patched --rsa
-    "$dir/xpwntool" iBSS.patched $ipsw_custom/Firmware/dfu/iBSS.${device_model}ap.RELEASE.dfu -t iBSS.orig
+    "$dir/kairos" iBSS.dec iBSS.patched --rsa
+    "$dir/reimagine" iBSS.patched $ipsw_custom/Firmware/dfu/iBSS.${device_model}ap.RELEASE.dfu -t iBSS.orig
 
     if [[ $device_type == "iPad1,1" ]]; then
         log "Patch iBEC"
         $bspatch iBEC.dec iBEC.patched $patches/iBEC.k48ap.RELEASE.patch
-        "$dir/xpwntool" iBEC.patched $ipsw_custom/Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu -t iBEC.orig
+        "$dir/reimagine" iBEC.patched $ipsw_custom/Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu -t iBEC.orig
     else # iPod4,1
         log "Patch restore iBEC"
-        "$dir/iBoot32Patcher" iBEC.dec iBEC.patched --rsa --debug --ticket -b "rd=md0 -v amfi=0xff cs_enforcement_disable=1"
+        "$dir/kairos" iBEC.dec iBEC.patched --rsa --debug --ticket -b "rd=md0 -v amfi=0xff cs_enforcement_disable=1"
         "$dir/img3maker" -f iBEC.patched -o $ipsw_custom/Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu -t ibec
         local bootargs="pio-error=0"
         [[ $ipsw_verbose == 1 ]] && bootargs+=" -v"
         log "Patch tether boot iBEC"
-        "$dir/iBoot32Patcher" iBEC.dec iBEC.patched --rsa --debug --ticket -b "$bootargs"
+        "$dir/kairos" iBEC.dec iBEC.patched --rsa --debug --ticket -b "$bootargs"
         "$dir/img3maker" -f iBEC.patched -o $saves/pwnediBEC.dfu -t ibec
         log "Patch iBoot"
-        "$dir/iBoot32Patcher" iBoot.dec iBoot.patched --rsa --debug --boot-partition --boot-ramdisk -b "$bootargs"
+        "$dir/kairos" iBoot.dec iBoot.patched --rsa --debug --boot-partition --boot-ramdisk -b "$bootargs"
         "$dir/img3maker" -f iBoot.patched -o $all_flash2/iBoot2.img3 -t ibob
         echo "iBoot2.img3" >> $all_flash2/manifest
     fi
@@ -5106,7 +5185,7 @@ ipsw_prepare_specialios7() {
     log "Restore Ramdisk: $ramdisk_name"
     if [[ $device_type == "iPad1,1" ]]; then
         # iPad2,1 6.1.3
-        "$dir/xpwntool" $ramdisk6 ramdisk.dec -iv 8775b711d2e09e332f8ebfbebe63cce7 -k d406dc4343eedf9d6567e8303ba39a21f81f99bf701840c888963af58a84fb8f
+        "$dir/reimagine" $ramdisk6 ramdisk.dec -iv 8775b711d2e09e332f8ebfbebe63cce7 -k d406dc4343eedf9d6567e8303ba39a21f81f99bf701840c888963af58a84fb8f -r
     else # iPod4,1
         mv RestoreRamdisk.dec ramdisk.dec
     fi
@@ -5145,7 +5224,7 @@ ipsw_prepare_specialios7() {
     fi
 
     log "Repack Restore Ramdisk"
-    "$dir/xpwntool" ramdisk.dec $ipsw_custom/$ramdisk_name -t RestoreRamdisk.orig
+    "$dir/reimagine" ramdisk.dec $ipsw_custom/$ramdisk_name -t RestoreRamdisk.orig
 
     local rootfs_name=$(echo $device_fw_key_base | $jq -j '.keys[] | select(.image == "RootFS") | .filename')
     log "Base RootFS: $rootfs_name"
@@ -5180,7 +5259,7 @@ ipsw_prepare_specialios7() {
         cp $kc $ipsw_custom/kernelcache.release.k48
         log "Restore kernelcache"
         file_extract_from_archive "$ipsw_base_path.ipsw" kernelcache.release.k48
-        "$dir/xpwntool" $sundance/artifacts/kernelcache.k48ap.bin $ipsw_custom/Downgrade/RestoreKernelCache -t kernelcache.release.k48 -iv $kc_iv -k $kc_key
+        img3_kernel_repack $sundance/artifacts/kernelcache.k48ap.bin $ipsw_custom/Downgrade/RestoreKernelCache kernelcache.release.k48
         log "Target devicetree"
         cp $ipad1ios7/artifacts/DeviceTree.k48ap.img3 $all_flash2/
         log "Restore devicetree"
@@ -5190,7 +5269,7 @@ ipsw_prepare_specialios7() {
         log "Target kernelcache"
         file_extract_from_archive "$ipsw_path.ipsw" kernelcache.release.$device_model_special
         mv kernelcache.release.$device_model_special kc
-        "$dir/xpwntool" kc kc.new -iv $kc_iv -k $kc_key -decrypt
+        "$dir/reimagine" kc kc.new $(img3_decrypt_args kc $kc_iv $kc_key)
         touch4_ios7_kernel kc.new "$saves/$device_target_build/kernelcache"
         cp "$saves/$device_target_build/kernelcache" "$ipsw_custom/kernelcache.release.$device_model"
         log "Target devicetree"
@@ -5402,8 +5481,8 @@ ipsw_prepare_sundanceinh2a() {
     local key=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "iBEC") | .key')
     local name="iBEC.${device_model}ap.RELEASE.dfu"
     file_extract_from_archive temp.ipsw Firmware/dfu/$name
-    "$dir/xpwntool" $name ibec -iv $iv -k $key
-    "$dir/iBoot32Patcher" ibec ibec.patched --ticket
+    "$dir/reimagine" $name ibec $(img3_decrypt_args $name $iv $key) -r
+    "$dir/kairos" ibec ibec.patched --ticket
     "$dir/img3maker" -f ibec.patched -o Firmware/dfu/$name -t ibec
     log "Add all to custom IPSW"
     zip -r0 temp.ipsw Firmware/dfu/*
@@ -5538,7 +5617,7 @@ ipsw_prepare_multipatch() {
     log "Extracting ramdisk from IPSW"
     file_extract_from_archive temp.ipsw $ramdisk_name
     mv $ramdisk_name ramdisk2.orig
-    "$dir/xpwntool" ramdisk2.orig ramdisk2.dec
+    "$dir/reimagine" ramdisk2.orig ramdisk2.dec $(img3_decrypt_args ramdisk2.orig) -r
 
     log "Checking multipatch"
     "$dir/hfsplus" ramdisk2.dec extract multipatched
@@ -5583,16 +5662,16 @@ ipsw_prepare_multipatch() {
         fi
         case $getcomp in
             "DeviceTree" )
-                "$dir/xpwntool" $name Downgrade/RestoreDeviceTree -iv $iv -k $key -decrypt
+                "$dir/reimagine" $name Downgrade/RestoreDeviceTree $(img3_decrypt_args $name $iv $key)
                 zip -r0 temp.ipsw Downgrade/RestoreDeviceTree
             ;;
             "Kernelcache" )
-                "$dir/xpwntool" $name Downgrade/RestoreKernelCache -iv $iv -k $key -decrypt
+                "$dir/reimagine" $name Downgrade/RestoreKernelCache $(img3_decrypt_args $name $iv $key)
                 zip -r0 temp.ipsw Downgrade/RestoreKernelCache
             ;;
             * )
                 mv $name $getcomp.orig
-                "$dir/xpwntool" $getcomp.orig $getcomp.dec -iv $iv -k $key
+                "$dir/reimagine" $getcomp.orig $getcomp.dec $(img3_decrypt_args $getcomp.orig $iv $key) -r
             ;;
         esac
         if [[ $getcomp == "iB"* ]]; then
@@ -5601,8 +5680,8 @@ ipsw_prepare_multipatch() {
                 ticket="--ticket"
             fi
             log "Patch $getcomp"
-            "$dir/iBoot32Patcher" $getcomp.dec $getcomp.patched --rsa --debug $ticket -b "rd=md0 -v nand-enable-reformat=1 amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
-            "$dir/xpwntool" $getcomp.patched ${path}$name -t $getcomp.orig
+            ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 -v nand-enable-reformat=1 amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
+            "$dir/reimagine" $getcomp.patched ${path}$name -t $getcomp.orig
             if [[ $target_vers_maj == 10 ]]; then
                 cp ${path}$name ${path}$getcomp.iphone5.RELEASE.dfu
                 cp ${path}$name ${path}$getcomp.iphone5b.RELEASE.dfu
@@ -5696,7 +5775,7 @@ ipsw_prepare_multipatch() {
     "$dir/hfsplus" RestoreRamdisk.dec add multipatched multipatched
 
     log "Repack Restore Ramdisk"
-    "$dir/xpwntool" RestoreRamdisk.dec $ramdisk_name -t RestoreRamdisk.orig
+    "$dir/reimagine" RestoreRamdisk.dec $ramdisk_name -t RestoreRamdisk.orig
     log "Add Restore Ramdisk to IPSW"
     zip -r0 temp.ipsw $ramdisk_name
 
@@ -5730,7 +5809,7 @@ ipsw_prepare_tethered() {
     iv=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .iv')
     key=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .key')
     mv $name ramdisk.orig
-    "$dir/xpwntool" ramdisk.orig ramdisk.dec -iv $iv -k $key
+    "$dir/reimagine" ramdisk.orig ramdisk.dec $(img3_decrypt_args ramdisk.orig $iv $key) -r
     "$dir/hfsplus" ramdisk.dec extract usr/local/share/restore/$options_plist
 
     log "Modify options.plist"
@@ -5741,7 +5820,7 @@ ipsw_prepare_tethered() {
     "$dir/hfsplus" ramdisk.dec add options2.plist usr/local/share/restore/$options_plist
 
     log "Repack Restore Ramdisk"
-    "$dir/xpwntool" ramdisk.dec $name -t ramdisk.orig
+    "$dir/reimagine" ramdisk.dec $name -t ramdisk.orig
     log "Add Restore Ramdisk to IPSW"
     zip -r0 temp.ipsw $name
     mv temp.ipsw "$ipsw_custom.ipsw"
@@ -5770,13 +5849,13 @@ ipsw_prepare_ios4patches() {
         log "Patch $getcomp"
         file_extract_from_archive "$ipsw_path.ipsw" ${path}$name
         mv $name $getcomp.orig
-        "$dir/xpwntool" $getcomp.orig $getcomp.dec -iv $iv -k $key
+        "$dir/reimagine" $getcomp.orig $getcomp.dec $(img3_decrypt_args $getcomp.orig $iv $key) -r
         ticket=
         if [[ $getcomp == "iBEC" ]] && (( target_vers_maj >= 5 )); then
             ticket="--ticket"
         fi
-        "$dir/iBoot32Patcher" $getcomp.dec $getcomp.patched --rsa --debug $ticket -b "rd=md0 -v amfi=0xff cs_enforcement_disable=1 pio-error=0"
-        "$dir/xpwntool" $getcomp.patched ${path}$name -t $getcomp.orig
+        ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 -v amfi=0xff cs_enforcement_disable=1 pio-error=0"
+        "$dir/reimagine" $getcomp.patched ${path}$name -t $getcomp.orig
     done
 }
 
@@ -5869,7 +5948,7 @@ ipsw_prepare_ios4powder() {
         ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
     fi
 
-    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--logo4")
+    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--retag" "logo" "log4")
     case $device_target_vers in
         4.3.[45] ) :;;
         * ) ExtraArr+=("--433");;
@@ -5994,7 +6073,7 @@ ipsw_prepare_powder() {
     fi
     case $device_target_vers in
         [789]* ) :;;
-        * ) ExtraArr+=("--logo");;
+        * ) ExtraArr+=("--retag" "logo" "logb");;
     esac
     if [[ $device_type == "iPhone5,3" || $device_type == "iPhone5,4" ]] && [[ $device_base_vers == "7.0"* ]]; then
         ipsw_powder_5c70=1
@@ -6060,26 +6139,14 @@ ipsw_prepare_powder() {
         case $device_target_vers in
             [789]* ) :;;
             * )
-                patch_iboot --logo
+                patch_iboot --retag logo logb
                 mkdir -p $all_flash
                 mv iBoot*.img3 $all_flash
                 zip -r0 temp.ipsw $all_flash/iBoot*.img3
             ;;
         esac
     fi
-    if [[ $device_type == "iPhone4,1" && $device_target_vers == "5.1"* ]]; then
-        # same for the kernelcache, plus the nand reset on wake
-        local kernel_iv=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "Kernelcache") | .iv')
-        local kernel_key=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "Kernelcache") | .key')
-        file_extract_from_archive temp.ipsw kernelcache.release.n94
-        mv kernelcache.release.n94 kernelcache.orig
-        "$dir/xpwntool" kernelcache.orig kernelcache.dec -iv $kernel_iv -k $kernel_key
-        "$dir/ios5nandpatcher" kernelcache.dec kernelcache.patched || warn "Failed to patch kernelcache for later iPhone 4S NAND."
-        if [[ -s kernelcache.patched ]]; then
-            "$dir/xpwntool" kernelcache.patched kernelcache.release.n94 -t kernelcache.orig -iv $kernel_iv -k $kernel_key
-            zip -r0 temp.ipsw kernelcache.release.n94
-        fi
-    fi
+    ipsw_prepare_later_nand
     ipsw_prepare_battery_images
     ipsw_prepare_logos_add
     ipsw_bbreplace
@@ -6162,7 +6229,7 @@ ipsw_prepare_patchcomp() {
     if [[ $1 == "RestoreRamdisk" ]]; then
         log "Get options.plist from created ramdisk"
         file_extract_from_archive temp.ipsw "$name.$ext"
-        "$dir/xpwntool" "$name.$ext" temp.dec -iv "$iv" -k "$key"
+        "$dir/reimagine" "$name.$ext" temp.dec $(img3_decrypt_args "$name.$ext" "$iv" "$key") -r
         "$dir/hfsplus" temp.dec extract usr/local/share/restore/options.plist
 
         log "Patch $1"
@@ -6195,12 +6262,12 @@ ipsw_prepare_patchcomp() {
         fi
 
         mv -v "$name.$ext" rd.orig
-        "$dir/xpwntool" rd.orig rd.dec -iv "$iv41" -k "$key41"
+        "$dir/reimagine" rd.orig rd.dec $(img3_decrypt_args rd.orig "$iv41" "$key41") -r
         $bspatch rd.dec rd.patched "$patch/$name41.patch"
         [[ $target_vers_maj == 2 ]] && "$dir/hfsplus" rd.patched grow 26000000
         "$dir/hfsplus" rd.patched rm usr/local/share/restore/options.plist
         "$dir/hfsplus" rd.patched add options.plist usr/local/share/restore/options.plist
-        "$dir/xpwntool" rd.patched "$name.$ext" -t rd.orig
+        "$dir/reimagine" rd.patched "$name.$ext" -t rd.orig
         zip -r0 temp.ipsw "$name.$ext"
         return
     fi
@@ -6231,10 +6298,10 @@ ipsw_prepare_patchcomp() {
         mkdir -p Downgrade
 
         if [[ $1 == "RestoreKernelCache" ]]; then
-            ivkey="-iv 7238dcea75bf213eff209825a03add51 -k 0295d4ef87b9db687b44f54c8585d2b6"
-            "$dir/xpwntool" "$name.$ext" kernelcache $ivkey
+            ivkey="$(img3_decrypt_args "$name.$ext" 7238dcea75bf213eff209825a03add51 0295d4ef87b9db687b44f54c8585d2b6)"
+            "$dir/reimagine" "$name.$ext" kernelcache $ivkey -x -r
             $bspatch kernelcache kc.patched ../resources/firmware/FirmwareBundles/Down_iPhone1,2_4.1_8B117.bundle/kernelcache.release.patch
-            "$dir/xpwntool" kc.patched "Downgrade/$1" -t "$name.$ext" $ivkey
+            img3_kernel_repack kc.patched "Downgrade/$1" "$name.$ext"
         else
             mv -v "$name.$ext" "Downgrade/$1"
         fi
@@ -6284,22 +6351,20 @@ ipsw_prepare_patchcomp() {
 
     # Normal patch handling
     if [[ $target_vers_maj == 2 || $device_target_vers == "3.0"* ]] && [[ $1 != "WTF2" ]]; then
-        if [[ -n $iv && -n $key ]]; then
-            ivkey="-iv $iv -k $key"
-        fi
-
-        if [[ $1 == "Kernelcache" ]]; then
-            ivkey+=" --old-img3-decrypt"
-        fi
-
-        "$dir/xpwntool" "$name.$ext" "$1.dec" $ivkey
+        ivkey="$(img3_decrypt_args "$name.$ext" "$iv" "$key")"
+        [[ $1 == "Kernelcache" ]] && ivkey+=" -x"
+        "$dir/reimagine" "$name.$ext" "$1.dec" $ivkey -r
         $bspatch "$1.dec" "$1.patch" "$patch/$name.patch"
-        "$dir/xpwntool" "$1.patch" "$name.patched" -t "$name.$ext" $ivkey
+        if [[ $1 == "Kernelcache" ]]; then
+            img3_kernel_repack "$1.patch" "$name.patched" "$name.$ext"
+        else
+            "$dir/reimagine" "$1.patch" "$name.patched" -t "$name.$ext"
+        fi
 
     elif [[ $1 == iB* ]]; then
-        "$dir/xpwntool" "$name.$ext" iboot.dec -iv "$iv" -k "$key"
-        "$dir/iBoot32Patcher" iboot.dec iboot.patched --rsa --debug
-        "$dir/xpwntool" iboot.patched "$name.patched" -t "$name.$ext" -iv "$iv" -k "$key"
+        "$dir/reimagine" "$name.$ext" iboot.dec $(img3_decrypt_args "$name.$ext" "$iv" "$key") -r
+        "$dir/kairos" iboot.dec iboot.patched --rsa --debug
+        "$dir/reimagine" iboot.patched "$name.patched" -t "$name.$ext"
 
     elif [[ -s "$patch/$name.patch" ]]; then
         $bspatch "$name.$ext" "$name.patched" "$patch/$name.patch"
@@ -7885,18 +7950,19 @@ device_ramdisk() {
         fi
         mv $name $getcomp.orig
         if [[ $getcomp == "Kernelcache" || $getcomp == "iBSS" ]] && [[ $device_proc == 1 || $device_type == "iPod2,1" ]]; then
-            decrypt="-iv $iv -k $key"
-            "$dir/xpwntool" $getcomp.orig $getcomp.dec $decrypt
+            decrypt="$(img3_decrypt_args $getcomp.orig $iv $key)"
+            [[ $getcomp == "Kernelcache" ]] && decrypt+=" -x"
+            "$dir/reimagine" $getcomp.orig $getcomp.dec $decrypt -r
         elif [[ $build_id == "14"* ]]; then
             cp $getcomp.orig $getcomp.dec
         else
-            "$dir/xpwntool" $getcomp.orig $getcomp.dec -iv $iv -k $key -decrypt
+            "$dir/reimagine" $getcomp.orig $getcomp.dec $(img3_decrypt_args $getcomp.orig $iv $key)
         fi
     done
 
     if [[ $1 != "justboot" ]]; then
         log "Patch RestoreRamdisk"
-        "$dir/xpwntool" RestoreRamdisk.dec Ramdisk.raw
+        "$dir/reimagine" RestoreRamdisk.dec Ramdisk.raw -r
         "$dir/hfsplus" Ramdisk.raw grow 32000000
         "$dir/hfsplus" Ramdisk.raw untar ../resources/sshrd/sbplist.tar
     fi
@@ -7905,14 +7971,14 @@ device_ramdisk() {
         cp ../resources/sshrd/ssh_old.tar.gz .
         gzip -d ssh_old.tar.gz
         "$dir/hfsplus" Ramdisk.raw untar ssh_old.tar
-        "$dir/xpwntool" Ramdisk.raw Ramdisk.dmg -t RestoreRamdisk.dec
+        "$dir/reimagine" Ramdisk.raw Ramdisk.dmg -t RestoreRamdisk.dec
         log "Patch iBSS"
         $bspatch iBSS.dec iBSS.patched $bundle/iBSS.${device_model}ap.RELEASE.patch
-        "$dir/xpwntool" iBSS.patched iBSS -t iBSS.orig
+        "$dir/reimagine" iBSS.patched iBSS -t iBSS.orig
         log "Patch Kernelcache"
         mv Kernelcache.dec Kernelcache0.dec
         $bspatch Kernelcache0.dec Kernelcache.patched $bundle/kernelcache.release.patch
-        "$dir/xpwntool" Kernelcache.patched Kernelcache.dec -t Kernelcache.orig $decrypt
+        img3_kernel_repack Kernelcache.patched Kernelcache.dec Kernelcache.orig
         rm DeviceTree.dec
         mv DeviceTree.orig DeviceTree.dec
     else
@@ -7935,23 +8001,23 @@ device_ramdisk() {
                     "$dir/hfsplus" Ramdisk.raw chown 0:0 usr/local/bin/restored_external
                 ;;
             esac
-            "$dir/xpwntool" Ramdisk.raw Ramdisk.dmg -t RestoreRamdisk.dec
+            "$dir/reimagine" Ramdisk.raw Ramdisk.dmg -t RestoreRamdisk.dec
         fi
         log "Patch iBSS"
-        "$dir/xpwntool" iBSS.dec iBSS.raw
-        "$dir/iBoot32Patcher" iBSS.raw iBSS.patched --rsa --debug -b "$device_bootargs"
-        "$dir/xpwntool" iBSS.patched iBSS -t iBSS.dec
+        "$dir/reimagine" iBSS.dec iBSS.raw -r
+        "$dir/kairos" iBSS.raw iBSS.patched --rsa --debug -b "$device_bootargs"
+        "$dir/reimagine" iBSS.patched iBSS -t iBSS.dec
         if [[ $build_id == "7"* || $build_id == "8"* ]] && [[ $device_type != "iPad"* ]]; then
             :
         else
             log "Patch iBEC"
-            "$dir/xpwntool" iBEC.dec iBEC.raw
+            "$dir/reimagine" iBEC.dec iBEC.raw -r
             if [[ $1 == "justboot" ]]; then
-                "$dir/iBoot32Patcher" iBEC.raw iBEC.patched --rsa -b "$device_bootargs"
+                "$dir/kairos" iBEC.raw iBEC.patched --rsa -b "$device_bootargs"
             else
-                "$dir/iBoot32Patcher" iBEC.raw iBEC.patched --rsa --debug -b "rd=md0 -v amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
+                "$dir/kairos" iBEC.raw iBEC.patched --rsa --debug -b "rd=md0 -v amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
             fi
-            "$dir/xpwntool" iBEC.patched iBEC -t iBEC.dec
+            "$dir/reimagine" iBEC.patched iBEC -t iBEC.dec
         fi
     fi
 
