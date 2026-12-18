@@ -5,6 +5,9 @@ device_bootargs_default="pio-error=0"
 device_disable_sudoloop=1
 jelbrek="../resources/jailbreak"
 sundance="../saved/SundanceInH2A"
+ipsw_marker="lik_metadata.txt" # read by Restore Custom IPSW
+ipsw_marker_vars=(device_base_vers device_target_powder device_target_tethered device_target_other device_type_special
+                  ipsw_jailbreak ipsw_gasgauge_patch)
 ssh_port=6414
 system_partition_add=500
 # ipsw_24o=1 # for testing only
@@ -157,7 +160,6 @@ For 32-bit devices compatible with restores/downgrades (see README):
     --pwned-dfu               Assume that device is in pwned DFU mode
     --pwned-recovery          Assume that device is in pwned recovery mode (experimental)
     --ra1n-timeout=<value>    Set RA1N_ABORT_TIMEOUT for litera1n A6(X) (recommended: 1000000)
-    --skip-first              Skip first restore and flash part 2 IPSW only for powdersn0w 4.2.x and lower
 
 For 64-bit checkm8 devices compatible with pwned restores:
     --skip-blob               Enable futurerestore skip blob option for OTA/onboard/factory blobs
@@ -3950,7 +3952,7 @@ ipsw_prepare_paths() {
     local getcomp="$1"
     case $comp in
         "BatteryPlugin"             ) getcomp="GlyphPlugin";;
-        "NewAppleLogo" | "APTicket" ) getcomp="AppleLogo";;
+        "NewAppleLogo"              ) getcomp="AppleLogo";;
         "NewRecoveryMode"           ) getcomp="RecoveryMode";;
         "NewiBoot"                  ) getcomp="iBoot";;
     esac
@@ -3981,33 +3983,14 @@ ipsw_prepare_paths() {
 
     local str="<key>$comp</key><dict><key>File</key><string>$all_flash/"
     local str2
-    local logostuff
     if [[ $2 == "target" ]]; then
         case $comp in
-            *"AppleLogo" )
-                if [[ $device_latest_vers == "5."* ]]; then
-                    logostuff=1
-                else
-                    case $device_target_vers in
-                        [789]* ) logostuff=1;;
-                    esac
-                fi
-            ;;
-        esac
-        case $comp in
             "AppleLogo" ) str2="${name/applelogo/applelogo7}";;
-            "APTicket" ) str2="${name/applelogo/applelogoT}";;
             "RecoveryMode" ) str2="${name/recoverymode/recoverymode7}";;
             "NewiBoot" ) str2="${name/iBoot/iBoot2}";;
         esac
         case $comp in
-            "AppleLogo" )
-                str+="$str2"
-                if [[ $logostuff == 1 ]]; then
-                    echo "$str2" >> $FirmwareBundle/manifest
-                fi
-            ;;
-            "APTicket" | "RecoveryMode" )
+            "AppleLogo" | "RecoveryMode" )
                 str+="$str2"
                 echo "$str2" >> $FirmwareBundle/manifest
             ;;
@@ -4340,9 +4323,6 @@ ipsw_prepare_bundle() {
         echo "</dict>" >> $NewPlist
     elif [[ $1 == "target" ]]; then
         echo "<key>FirmwareReplace</key><dict>" >> $NewPlist
-        if [[ $vers == "4."* ]]; then
-            ipsw_prepare_paths APTicket $1
-        fi
         ipsw_prepare_paths AppleLogo $1
         ipsw_prepare_paths NewAppleLogo $1
         ipsw_prepare_paths BatteryCharging0 $1
@@ -4556,7 +4536,7 @@ ipsw_prepare_32bit() {
 
     [[ $ipsw_fourthree == 1 ]] && ipsw_prepare_fourthree
     ipsw_bbreplace
-    if [[ $target_vers_maj == 4 ]]; then
+    if [[ $target_vers_maj == 4 && $device_target_powder != 1 ]]; then
         ipsw_prepare_ios4patches
         log "Add all to custom IPSW"
         zip -r0 temp.ipsw Firmware/dfu/*
@@ -4837,127 +4817,92 @@ ipsw_patch_file() {
     "$dir/hfsplus" "$1" chown 0:0 "$2"/"$3"
 }
 
-ipsw_prepare_ios4multipart() {
-    local JBFiles=()
-    ipsw_custom_part1="../${device_type}_${device_target_vers}_${device_target_build}_CustomNP-${device_ecid}"
-    local all_flash2="$ipsw_custom_part1/$all_flash"
+file_le32_read() {
+    od -An -tu4 -j $2 -N4 "$1" | tr -d ' '
+}
+
+file_le32_write() {
+    local v=$3
+    printf "$(printf '\\%03o\\%03o\\%03o\\%03o' $((v & 255)) $((v >> 8 & 255)) $((v >> 16 & 255)) $((v >> 24 & 255)))" |
+        dd of="$1" bs=1 seek=$2 conv=notrunc 2>/dev/null
+}
+
+ipsw_img3_pad() {
+    # 4.x NOR drivers reject images of 4 KB or less
+    local img
+    local size
+    for img in "$@"; do
+        size=$(wc -c < "$img")
+        if [[ $(head -c 4 "$img") == "3gmI" ]] && (( size <= 0x1000 )); then
+            head -c $((0x1200 - size)) /dev/zero >> "$img"
+            file_le32_write "$img" 4 $((0x1200))
+        fi
+    done
+}
+
+ipsw_scab_pad() {
+    # pads inside the DATA tag so the unsigned SCAB stays well formed
+    local img=$1
+    local size=$(wc -c < "$img")
+    local end=$((20 + $(file_le32_read "$img" 8)))
+    local o=20
+    local last
+    [[ $(head -c 4 "$img") == "3gmI" ]] && (( size <= 0x1000 )) || return 0
+    while (( o < end )); do
+        last=$o
+        (( o += $(file_le32_read "$img" $((o + 4))) ))
+    done
+    if (( o != end || end > size )) || [[ $(dd if="$img" bs=1 skip=$last count=4 2>/dev/null) != "ATAD" ]]; then
+        error "Failed to pad APTicket image."
+    fi
+    head -c $((0x1200 - size)) /dev/zero >> "$img"
+    file_le32_write "$img" $((last + 4)) $(( $(file_le32_read "$img" $((last + 4))) + 0x1200 - end ))
+    file_le32_write "$img" 4 $((0x1200))
+    file_le32_write "$img" 8 $((0x1200 - 20))
+}
+
+ipsw_prepare_ios4single() {
+    local stage="ios4single"
+    local all_flash2="$stage/$all_flash"
     local iboot
 
-    if [[ -e "$ipsw_custom_part1.ipsw" && -e "$ipsw_custom.ipsw" ]]; then
-        log "Found existing Custom IPSWs. Skipping IPSW creation."
+    if [[ -s "$ipsw_custom.ipsw" ]] && $unzip2 -l "$ipsw_custom.ipsw" $ipsw_marker &>/dev/null; then
+        log "Found existing Custom IPSW. Skipping IPSW creation."
         return
-    elif [[ -e "$ipsw_custom_part1.ipsw" ]]; then
-        rm -f "$ipsw_custom_part1.ipsw"
+    elif [[ -s "$ipsw_custom.ipsw" ]]; then
+        log "Found existing Custom IPSW without metadata. Recreating it."
+        rm -f "$ipsw_custom.ipsw"
     fi
-
-    log "Preparing NOR flash IPSW..."
-    mkdir -p $ipsw_custom_part1/Firmware/dfu $ipsw_custom_part1/Downgrade $all_flash2
-
-    local comps=("iBSS" "iBEC" "DeviceTree" "Kernelcache" "RestoreRamdisk")
-    local name
-    local iv
-    local key
-    local path
-    local vers="5.1.1"
-    local build="9B206"
-    local saved_path="../saved/$device_type/$build"
-    ipsw_get_url $build
-    local url="$ipsw_url"
-    device_fw_key_check temp $build
-
-    mkdir -p $saved_path
-    log "Getting $vers restore components"
-    for getcomp in "${comps[@]}"; do
-        name=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "'$getcomp'") | .filename')
-        iv=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "'$getcomp'") | .iv')
-        key=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "'$getcomp'") | .key')
-        case $getcomp in
-            "iBSS" | "iBEC" ) path="Firmware/dfu/";;
-            "DeviceTree" ) path="$all_flash/";;
-            * ) path="";;
-        esac
-        log "$getcomp"
-        if [[ $vers == "$device_base_vers" ]]; then
-            file_extract_from_archive "$ipsw_base_path.ipsw" ${path}$name
-        elif [[ -e $saved_path/$name ]]; then
-            cp $saved_path/$name .
-        else
-            download_with_pzb "$url" "${path}$name" "$name"
-            cp $name $saved_path/
-        fi
-        case $getcomp in
-            "DeviceTree" )
-                "$dir/reimagine" $name $ipsw_custom_part1/Downgrade/RestoreDeviceTree $(img3_decrypt_args $name $iv $key)
-            ;;
-            "Kernelcache" )
-                cp $name $ipsw_custom_part1/
-                "$dir/reimagine" $name $ipsw_custom_part1/Downgrade/RestoreKernelCache $(img3_decrypt_args $name $iv $key)
-            ;;
-            * )
-                mv $name $getcomp.orig
-                "$dir/reimagine" $getcomp.orig $getcomp.dec $(img3_decrypt_args $getcomp.orig $iv $key) -r
-            ;;
-        esac
-    done
-
-    log "Patch iBSS"
-    "$dir/kairos" iBSS.dec iBSS.patched --rsa
-    "$dir/reimagine" iBSS.patched $ipsw_custom_part1/Firmware/dfu/iBSS.${device_model}ap.RELEASE.dfu -t iBSS.orig
-
-    log "Patch iBEC"
-    "$dir/kairos" iBEC.dec iBEC.patched --rsa --ticket -b "rd=md0 -v nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1"
-    "$dir/reimagine" iBEC.patched $ipsw_custom_part1/Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu -t iBEC.orig
-
-    log "Manifest plist"
-    if [[ $vers == "$device_base_vers" ]]; then
-        file_extract_from_archive "$ipsw_base_path.ipsw" BuildManifest.plist
-    elif [[ -e $saved_path/BuildManifest.plist ]]; then
-        cp $saved_path/BuildManifest.plist .
-    else
-        download_with_pzb "$url" BuildManifest.plist
-        cp BuildManifest.plist $saved_path/
-    fi
-    $PlistSet -c "Set BuildIdentities:0:Manifest:RestoreDeviceTree:Info:Path Downgrade/RestoreDeviceTree" BuildManifest.plist
-    $PlistSet -c "Set BuildIdentities:0:Manifest:RestoreKernelCache:Info:Path Downgrade/RestoreKernelCache" BuildManifest.plist
-    cp BuildManifest.plist $ipsw_custom_part1/
-
-    log "Restore Ramdisk"
-    local ramdisk_name=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .filename')
-    mv RestoreRamdisk.dec ramdisk.dec
-    "$dir/hfsplus" ramdisk.dec grow 18000000
-
-    local rootfs_name=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "RootFS") | .filename')
-    touch $ipsw_custom_part1/$rootfs_name
-    log "Dummy RootFS: $rootfs_name"
-
-    log "Modify options.plist"
-    local options_plist="options.$device_model.plist"
-    echo '<plist>
-<dict>
-    <key>CreateFilesystemPartitions</key>
-    <false/>
-    <key>UpdateBaseband</key>
-    <false/>
-    <key>SystemImage</key>
-    <false/>
-</dict>
-</plist>' | tee $options_plist
-    "$dir/hfsplus" ramdisk.dec rm usr/local/share/restore/$options_plist
-    "$dir/hfsplus" ramdisk.dec add $options_plist usr/local/share/restore/$options_plist
-
-    log "Patch ASR"
-    cp ../resources/patch/old/$device_type/$vers/* .
-    ipsw_patch_file ramdisk.dec usr/sbin asr asr.patch
-
-    log "Repack Restore Ramdisk"
-    "$dir/reimagine" ramdisk.dec $ipsw_custom_part1/$ramdisk_name -t RestoreRamdisk.orig
 
     log "Extract all_flash from $device_base_vers base"
+    rm -rf $stage
+    mkdir -p $all_flash2
     file_extract_from_archive "$ipsw_base_path.ipsw" Firmware/all_flash/\* $all_flash2
 
     log "Add $device_target_vers DeviceTree to all_flash"
     rm -f $all_flash2/DeviceTree.${device_model}ap.img3
     file_extract_from_archive "$ipsw_path.ipsw" $all_flash/DeviceTree.${device_model}ap.img3 $all_flash2
+
+    # the 4.x NOR driver only takes images under 512 KB
+    local img
+    local repl
+    cp $all_flash2/manifest manifest.base
+    while read -r img; do
+        [[ -z $img || ! -s $all_flash2/$img ]] && continue
+        (( $(wc -c < $all_flash2/$img) < 0x80000 )) && continue
+        repl="$($unzip2 -Z1 "$ipsw_path.ipsw" "$all_flash/${img%%[-@.]*}[-@.]*" 2>/dev/null | head -1)"
+        rm $all_flash2/$img
+        if [[ -n $repl ]]; then
+            log "Replace $img with $device_target_vers ${repl##*/} (too large for NOR flash)"
+            file_extract_from_archive "$ipsw_path.ipsw" "$repl" $all_flash2
+            sed -i.bak "s|^$img\$|${repl##*/}|" $all_flash2/manifest
+        else
+            warn "Removing $img, which is too large for NOR flash"
+            sed -i.bak "/^$img\$/d" $all_flash2/manifest
+        fi
+        rm -f $all_flash2/manifest.bak
+    done < manifest.base
+    rm -f manifest.base
 
     local ExtraArr=("--boot-partition" "--boot-ramdisk" "--retag" "logo" "log4")
     case $device_target_vers in
@@ -4971,7 +4916,6 @@ ipsw_prepare_ios4multipart() {
     [[ -n $device_bootargs ]] && bootargs+=" $device_bootargs"
     ExtraArr+=("-b" "$bootargs")
     patch_iboot "${ExtraArr[@]}"
-
     if [[ $device_type == "iPad1,1" && $target_vers_maj == 3 ]]; then
         cp iBoot ../saved/iPad1,1/iBoot3_$device_ecid
     elif [[ $device_type == "iPad1,1" ]]; then
@@ -4984,11 +4928,6 @@ ipsw_prepare_ios4multipart() {
         echo "iBoot2.img3" >> $all_flash2/manifest
     fi
 
-    log "Add APTicket to all_flash"
-    cat "$shsh_path" | sed '64,$d' | sed -ne '/<data>/,/<\/data>/p' | sed -e "s/<data>//" | sed "s/<\/data>//" | tr -d '[:space:]' | base64 --decode > apticket.der
-    "$dir/reimagine" apticket.der $all_flash2/applelogoT.img3 -t ../resources/firmware/src/scab_template.img3
-    echo "applelogoT.img3" >> $all_flash2/manifest
-
     log "AppleLogo"
     local logo_name="$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "AppleLogo") | .filename')"
     if [[ -n $ipsw_customlogo ]]; then
@@ -4999,37 +4938,82 @@ ipsw_prepare_ios4multipart() {
         echo "0000010: 3467" | xxd -r - $logo_name
         echo "0000020: 3467" | xxd -r - $logo_name
     fi
-    log "Add AppleLogo to all_flash"
-    if [[ $device_latest_vers == "5."* ]]; then
-        mv $logo_name $all_flash2/applelogo4.img3
-        echo "applelogo4.img3" >> $all_flash2/manifest
-    else
-        sed '/applelogo/d' $all_flash2/manifest > manifest
-        rm $all_flash2/manifest
-        echo "$logo_name" >> manifest
-        mv $logo_name manifest $all_flash2/
+    mv $logo_name $all_flash2/applelogo4.img3
+    echo "applelogo4.img3" >> $all_flash2/manifest
+    ipsw_img3_pad $all_flash2/*.img3
+
+    ipsw_prepare_32bit $iboot
+    ipsw_prepare_multipatch
+
+    log "Add $device_base_vers all_flash to $ipsw_custom.ipsw"
+    pushd $stage >/dev/null
+    zip -r0 "../$ipsw_custom.ipsw" Firmware
+    popd >/dev/null
+    rm -rf $stage
+}
+
+ipsw_marker_add() {
+    [[ -s "$ipsw_custom.ipsw" ]] || return
+    $unzip2 -l "$ipsw_custom.ipsw" $ipsw_marker &>/dev/null && return
+    local v
+    {
+        if [[ $device_actrec == 1 ]] || [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
+            echo "device_ecid=$device_ecid"
+        fi
+        for v in "${ipsw_marker_vars[@]}"; do
+            echo "$v=${!v}"
+        done
+    } > $ipsw_marker
+    zip -0 "$ipsw_custom.ipsw" $ipsw_marker
+    rm -f $ipsw_marker
+}
+
+ipsw_marker_load() {
+    # usage: ipsw_marker_load <ipsw path without extension>
+    local marker="$($unzip2 -p "$1.ipsw" $ipsw_marker 2>/dev/null)"
+    local k
+    local v
+    [[ -z $marker ]] && return 1
+    while IFS='=' read -r k v; do
+        [[ $v =~ ^[A-Za-z0-9.,_-]*$ ]] || continue
+        case $k in
+            device_ecid ) [[ $v == "$device_ecid" ]] || error "Selected IPSW was made for a different device (ECID $v)." \
+                              "* It contains activation records or baseband of that device.";;
+            * ) [[ " ${ipsw_marker_vars[*]} " == *" $k "* ]] && printf -v "$k" '%s' "$v";;
+        esac
+    done <<< "$marker"
+}
+
+ipsw_base_signed() {
+    [[ $device_base_vers == "$device_latest_vers" ]] && return 0
+    [[ -n $device_base_vers && -s ../resources/manifest/BuildManifest_${device_type}_${device_base_vers}.plist ]]
+}
+
+ipsw_personalize_apticket() {
+    local ecid_le
+    local ecid_be=
+    local i
+
+    log "Preparing APTicket from $shsh_path for NOR flash"
+    ipsw_nor_image="applelogoT.img3"
+    rm -f $ipsw_nor_image
+    awk '/<key>APTicket<\/key>/{f=1;next} f{print; if(/<\/data>/) exit}' "$shsh_path" | sed 's/<[^>]*>//g' | tr -d '[:space:]' | base64 --decode > apticket.der
+    if [[ ! -s apticket.der ]]; then
+        error "Failed to get APTicket from $shsh_path"
+    fi
+    # ECID is stored little-endian under tag 0x81
+    ecid_le="$(xxd -p apticket.der | tr -d '\n' | grep -o '8108[0-9a-f]\{16\}' | head -1)"
+    ecid_le="${ecid_le:4}"
+    for ((i = 14; i >= 0; i -= 2)); do
+        ecid_be+="${ecid_le:i:2}"
+    done
+    if [[ $((16#$ecid_be)) != "$device_ecid" ]]; then
+        error "APTicket ECID ($((16#$ecid_be))) does not match device ECID ($device_ecid)."
     fi
 
-    local dummy_parts=(AppleLogo BatteryCharging BatteryCharging0 BatteryCharging1 BatteryFull BatteryLow0 BatteryLow1 BatteryPlugin RecoveryMode RestoreLogo)
-    [[ $device_type != iPod* ]] && dummy_parts+=(BasebandFirmware)
-    for part in "${dummy_parts[@]}"; do
-        local check=$($PlistBuddy -c "Print BuildIdentities:0:Manifest:$part:Info:Path" BuildManifest.plist | tr -d '"')
-        if [[ ! -s $ipsw_custom_part1/$check ]]; then
-            log "Creating dummy $part"
-            touch $ipsw_custom_part1/$check
-        fi
-    done
-
-    log "Creating $ipsw_custom_part1.ipsw..."
-    pushd $ipsw_custom_part1 >/dev/null
-    zip -r0 $ipsw_custom_part1.ipsw *
-    popd >/dev/null
-
-    # ------ part 1 (nor flash) ends here. start creating part 2 ipsw ------
-    ipsw_prepare_32bit $iboot
-
-    ipsw_prepare_ios4multipart_patch=1
-    ipsw_prepare_multipatch
+    "$dir/reimagine" apticket.der $ipsw_nor_image -t ../resources/firmware/src/scab_template.img3
+    ipsw_scab_pad $ipsw_nor_image
+    rm -f apticket.der
 }
 
 download_with_pzb() {
@@ -5159,7 +5143,7 @@ ipsw_prepare_specialios7() {
         "$dir/reimagine" iBEC.patched $ipsw_custom/Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu -t iBEC.orig
     else # iPod4,1
         log "Patch restore iBEC"
-        "$dir/kairos" iBEC.dec iBEC.patched --rsa --debug --ticket -b "rd=md0 -v amfi=0xff cs_enforcement_disable=1"
+        "$dir/kairos" iBEC.dec iBEC.patched --rsa --debug --ticket -b "rd=md0 -v nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1"
         "$dir/img3maker" -f iBEC.patched -o $ipsw_custom/Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu -t ibec
         local bootargs="pio-error=0"
         [[ $ipsw_verbose == 1 ]] && bootargs+=" -v"
@@ -5646,6 +5630,14 @@ ipsw_prepare_multipatch() {
         name=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "'$getcomp'") | .filename')
         iv=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "'$getcomp'") | .iv')
         key=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "'$getcomp'") | .key')
+        if [[ -z $name && $getcomp == "RestoreRamdisk" ]]; then
+            # unencrypted ramdisks have no key entry
+            if [[ ! -s $saved_path/BuildManifest.plist ]]; then
+                download_with_pzb "$url" BuildManifest.plist
+                mv BuildManifest.plist $saved_path/
+            fi
+            name="$($PlistBuddy -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" $saved_path/BuildManifest.plist | tr -d '"')"
+        fi
         case $getcomp in
             "iBSS" | "iBEC" ) path="Firmware/dfu/";;
             "DeviceTree" ) path="$all_flash/";;
@@ -5723,7 +5715,7 @@ ipsw_prepare_multipatch() {
 
     log "Modify options.plist"
     cat $options_plist | sed '$d' | sed '$d' > options2.plist # remove </dict> and </plist>
-    if [[ $ipsw_prepare_ios4multipart_patch == 1 || $device_target_tethered == 1 ]]; then
+    if [[ $device_target_tethered == 1 ]]; then
         printf "<key>FlashNOR</key><false/>\n" >> options2.plist
     fi
     if [[ $device_type == "$device_disable_bbupdate" && $(cat options2.plist | grep -c "UpdateBaseband") == 0 ]]; then
@@ -5854,7 +5846,7 @@ ipsw_prepare_ios4patches() {
         if [[ $getcomp == "iBEC" ]] && (( target_vers_maj >= 5 )); then
             ticket="--ticket"
         fi
-        ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 -v amfi=0xff cs_enforcement_disable=1 pio-error=0"
+        ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 -v nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1 pio-error=0"
         "$dir/reimagine" $getcomp.patched ${path}$name -t $getcomp.orig
     done
 }
@@ -5904,7 +5896,7 @@ ipsw_prepare_battery_images() {
 }
 
 ipsw_prepare_ios4powder() {
-    local ExtraArgs="-apticket $shsh_path"
+    local ExtraArgs
     local JBFiles=()
     ipsw_prepare_usepowder=1
 
@@ -6632,12 +6624,11 @@ restore_idevicerestore() {
         log "Device $device_type has no baseband/disabled baseband update"
     fi
     case $1 in
-        first   ) cp "$shsh_path" shsh/$device_ecid-$device_type-5.1.1.shsh;;
         special ) cp "$shsh_path" shsh/$device_ecid-$device_type-$device_base_vers.shsh;;
     esac
-    if [[ $device_type == "iPad"* && $device_pwnrec != 1 ]] &&
-       [[ $target_vers_maj == 3 || $target_vers_maj == 4 ]]; then
-        if [[ $device_type == "iPad1,1" ]]; then
+    if [[ $device_pwnrec != 1 ]] && [[ $target_vers_maj == 3 || $target_vers_maj == 4 ]] &&
+       [[ $device_type == "iPad"* || $device_type == "iPhone3,"* && $device_target_powder == 1 || $device_type == "iPod4,1" && $device_target_powder == 1 ]]; then
+        if [[ $device_type != "iPad2,"* ]]; then
             patch_ibss
             log "Sending iBSS..."
             $irecovery -f pwnediBSS.dfu
@@ -6650,6 +6641,9 @@ restore_idevicerestore() {
     fi
     if [[ $debug_mode == 1 ]]; then
         ExtraArgs+="d"
+    fi
+    if [[ -n $ipsw_nor_image ]]; then
+        ExtraArgs+=" --nor-image $ipsw_nor_image"
     fi
 
     log "Running idevicerestore with command: $idevicerestore2 $ExtraArgs \"$ipsw_custom.ipsw\""
@@ -6976,10 +6970,10 @@ device_buttons2() {
 }
 
 restore_deviceprepare() {
-    if [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
+    if [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 && $mode != "customipsw" ]]; then
         device_dump baseband
     fi
-    if [[ $device_actrec == 1 ]]; then
+    if [[ $device_actrec == 1 && $mode != "customipsw" ]]; then
         device_dump activation
     fi
     if [[ $mode == "custom-ipsw" ]]; then
@@ -7039,6 +7033,8 @@ restore_deviceprepare() {
                 shsh_save version $device_latest_vers
                 device_enter_mode pwnDFU
                 return
+            elif [[ $device_target_powder == 1 ]] && ipsw_base_signed; then
+                shsh_save version $device_base_vers
             elif [[ $device_target_other != 1 && $device_target_powder != 1 ]]; then
                 shsh_save
             fi
@@ -7077,26 +7073,13 @@ restore_prepare() {
                 restore_idevicerestore
             elif [[ $device_target_powder == 1 ]]; then
                 case $device_target_vers in
-                    3* | 4.[012]* )
-                        local ipsw_custom_part2="$ipsw_custom"
-                        ipsw_custom="$ipsw_custom_part1"
-                        if [[ $ipsw_skip_first != 1 ]]; then
-                            restore_idevicerestore first
-                            log "Do not disconnect your device, not done yet"
-                            print "* Please put the device in DFU mode after it reboots!"
-                            sleep 5
-                            device_mode=
-                            log "Press Enter/Return when the device reboots and is on black/white screen, Apple logo, or iTunes logo."
-                            device_enter_mode DFU
-                        fi
-                        log "Finding device in Recovery/DFU mode..."
-                        until [[ -n $device_mode ]]; do
-                            device_mode="$($irecovery -q 2>/dev/null | awk '/^MODE:/ {print $2}')"
-                        done
-                        ipsw_custom="$ipsw_custom_part2"
-                        print "* If pwning fails here, re-enter DFU and run the script again with --skip-first flag enabled to continue the process."
+                    3* | 4* )
+                        shsh_save version $device_latest_vers
+                        ipsw_personalize_apticket
                         device_enter_mode pwnDFU
                         restore_idevicerestore
+                        rm -f $ipsw_nor_image
+                        ipsw_nor_image=
                     ;;
                     * ) restore_idevicerestore;;
                 esac
@@ -7285,18 +7268,16 @@ ipsw_prepare() {
                     * ) ipsw_prepare_32bit;;
                 esac
             elif [[ $device_target_powder == 1 ]] && [[ $target_vers_maj == 3 || $target_vers_maj == 4 ]]; then
-                shsh_save version $device_latest_vers
                 case $device_target_vers in
                     4.3* ) ipsw_prepare_ios4powder;;
-                    * ) ipsw_prepare_ios4multipart;;
+                    * ) ipsw_prepare_ios4single;;
                 esac
             elif [[ $device_target_powder == 1 ]]; then
                 ipsw_prepare_powder
             elif [[ $device_target_vers != "$device_latest_vers" ]]; then
                 ipsw_prepare_custom
             fi
-            if [[ $ipsw_isbeta == 1 && $ipsw_prepare_ios4multipart_patch != 1 ]] ||
-               [[ $device_target_vers == "3.2"* && $ipsw_prepare_ios4multipart_patch != 1 ]] ||
+            if [[ $ipsw_isbeta == 1 || $device_target_vers == "3.2"* ]] ||
                [[ $ipsw_gasgauge_patch == 1 ]]; then
                 ipsw_prepare_multipatch
             fi
@@ -7309,7 +7290,6 @@ ipsw_prepare() {
             elif [[ $device_target_tethered == 1 ]]; then
                 ipsw_prepare_tethered
             elif [[ $device_target_powder == 1 ]]; then
-                [[ $device_target_drav6 == 1 ]] && shsh_save version $device_base_vers
                 case $device_target_vers in
                     4.3* ) ipsw_prepare_ios4powder;;
                     * ) ipsw_prepare_powder;;
@@ -7341,6 +7321,7 @@ ipsw_prepare() {
     if [[ $device_type == AppleTV[23]* ]] && [[ $device_target_vers == "8.4.4" || $device_target_vers == "6.1.4" ]]; then
         ipsw_prepare_32bit
     fi
+    ipsw_marker_add
 }
 
 restore_usepwndfu64_option() {
@@ -9131,9 +9112,6 @@ menu_print_info() {
         if [[ $ipsw_gasgauge_patch == 1 ]]; then
             warn "gasgauge-patch/multipatch flag detected. multipatch enabled."
         fi
-        if [[ $ipsw_skip_first == 1 ]]; then
-            warn "skip-first flag detected. Skipping first restore and flashing part 2 IPSW only for powdersn0w 4.2.x and lower"
-        fi
     elif (( device_proc > device_proc_32bit && device_proc <= device_proc_checkm8 )); then
         if [[ $restore_useskipblob == 1 ]]; then
             warn "skip-blob flag detected. futurerestore will have --skip-blob enabled."
@@ -10383,7 +10361,7 @@ menu_ipsw() {
                 else
                     warn "Selected Base IPSW failed validation, proceed with caution"
                 fi
-                if [[ $device_proc != 4 && $device_target_drav6 != 1 ]]; then
+                if [[ $device_proc != 4 ]] && ! ipsw_base_signed; then
                     menu_items+=("Select Base SHSH")
                 fi
                 echo
@@ -10398,7 +10376,7 @@ menu_ipsw() {
                 warn "This option is experimental and may have very low success rates booting."
                 echo
             fi
-            if [[ $device_proc == 4 || $device_target_drav6 == 1 ]]; then
+            if [[ $device_proc == 4 ]] || ipsw_base_signed; then
                 shsh_path=1
             else
                 if [[ -n $shsh_path ]]; then
@@ -10877,7 +10855,7 @@ ipsw_custom_set() {
     if [[ $ipsw_verbose == 1 ]]; then
         ipsw_custom+="V"
     fi
-    if [[ $device_target_powder == 1 && $device_target_vers == "4.3"* ]] || [[ $device_actrec == 1 ]] ||
+    if [[ $device_actrec == 1 ]] ||
        [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
         ipsw_custom+="-$device_ecid"
     fi
@@ -11205,8 +11183,13 @@ menu_shsh_browse() {
         if [[ $1 == "base" ]]; then
             val="$ipsw_base_path.ipsw"
         fi
-        "$dir/validate" "$newpath" "$val" -z
-        shsh_validate=$?
+        if [[ -s "$val" && $mode != "customipsw" ]]; then
+            "$dir/validate" "$newpath" "$val" -z
+            shsh_validate=$?
+        else
+            log "No stock IPSW to validate against, skipping validation"
+            shsh_validate=0
+        fi
     fi
     if [[ $shsh_validate != 0 ]]; then
         warn "Validation failed. Did you select the correct build/SHSH?"
@@ -11247,9 +11230,6 @@ menu_flags() {
             fi
             menu_items+=("Enable jailbreak flag" "Enable multipatch flag")
         fi
-        case $device_type in
-            iPhone3,[13] | iPad1,1 | iPod[34],1 ) menu_items+=("Enable skip-first flag");;
-        esac
         if (( device_proc > device_proc_32bit )); then
             menu_items+=("Enable skip-verify flag")
         fi
@@ -11322,17 +11302,6 @@ menu_flags() {
                 select_yesno "Do you want to enable the multipatch flag?" 0
                 if [[ $? != 0 ]]; then
                     ipsw_gasgauge_patch=1
-                    back=1
-                fi
-            ;;
-            "Enable skip-first flag" )
-                warn "This will enable the --skip-first flag."
-                print "* This will skip first restore and flash part 2 IPSW only for powdersn0w 4.2.x and lower."
-                print "* Do not enable this if you do not know what you are doing."
-                local opt
-                select_yesno "Do you want to enable the skip-first flag?" 0
-                if [[ $? != 0 ]]; then
-                    ipsw_skip_first=1
                     back=1
                 fi
             ;;
@@ -12411,12 +12380,12 @@ device_reverthacktivate() {
 
 restore_customipsw_confirm() {
     print "* You are about to restore with a custom IPSW."
-    print "* This option is only for restoring with IPSWs NOT made with Legacy iOS Kit, like whited00r or GeekGrade."
+    print "* This option is for IPSWs like whited00r or GeekGrade, and for IPSWs made with Legacy iOS Kit."
     if [[ $device_newbr == 1 ]]; then
         warn "Your device is a new bootrom model and some custom IPSWs might not be compatible."
         [[ $device_type == "iPhone2,1" ]] && print "* For iPhone 3GS, after restoring you will need to go to Useful Utilities -> Install alloc8 Exploit"
     else
-        warn "Do NOT use this option for powdersn0w or jailbreak IPSWs made with Legacy iOS Kit!"
+        warn "IPSWs made with Legacy iOS Kit that contain activation records or baseband only work on the device they were made for."
     fi
     if [[ $platform == "macos" ]] && [[ $device_type == "iPod2,1" || $device_proc == 1 ]]; then
         echo
@@ -12441,6 +12410,20 @@ restore_customipsw() {
     menu_ipsw_browse "custom"
     if [[ -z $ipsw_path ]]; then
         error "No IPSW selected, cannot continue."
+    fi
+    if ipsw_marker_load "$ipsw_path"; then
+        ipsw_custom="$ipsw_path"
+        shsh_path=
+        if [[ $device_target_other == 1 ]]; then
+            menu_shsh_browse
+            [[ -s $shsh_path ]] || error "No Target SHSH selected, cannot continue."
+        elif [[ $device_target_powder == 1 && $device_proc != 4 ]] && ! ipsw_base_signed; then
+            menu_shsh_browse base
+            [[ -s $shsh_path ]] || error "No Base SHSH selected, cannot continue."
+        fi
+        restore_deviceprepare
+        restore_prepare
+        return
     fi
     if [[ $device_proc == 1 ]]; then
         if [[ $device_target_vers == "3.1.3" ]]; then
@@ -13474,7 +13457,6 @@ for i in "$@"; do
         "--pwned-dfu"       ) device_pwndfu=1;;
         "--pwned-recovery"  ) device_pwnrec=1;;
         "--ra1n-timeout="*  ) device_ra1n_timeout="${i#*=}";;
-        "--skip-first"      ) ipsw_skip_first=1;;
 
         # options for 64-bit devices
         "--skip-blob"       ) restore_useskipblob=1;;
