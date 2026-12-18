@@ -542,7 +542,7 @@ set_tool_paths() {
                 if [[ $(command -v systemctl) ]]; then
                     $sudo systemctl stop usbmuxd 2>/dev/null
                 elif [[ $(command -v rc-service) ]]; then
-                    $sudo rc-service usbmuxd zap 2>/dev/null
+                    $sudo rc-service usbmuxd stop 2>/dev/null || $sudo rc-service usbmuxd zap 2>/dev/null
                 else
                     $sudo killall -9 usbmuxd 2>/dev/null
                 fi
