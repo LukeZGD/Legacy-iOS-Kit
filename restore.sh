@@ -3691,9 +3691,6 @@ ipsw_prepare_logos_convert() {
         logoname=$(echo "$device_fw_key" | $jq -j '.keys[] | select(.image == "AppleLogo") | .filename')
         if [[ $device_target_powder == 1 ]]; then
             fourcc="logb"
-            case $target_vers_maj in
-                [34] ) fourcc="log4";;
-            esac
         fi
         "$dir/ibootim" "$ipsw_customlogo" logo.raw
         "$dir/img3maker" -f logo.raw -o logo.img3 -t $fourcc
@@ -3706,8 +3703,10 @@ ipsw_prepare_logos_convert() {
     if [[ -n $ipsw_customrecovery ]]; then
         log "Converting custom recovery"
         recmname=$(echo "$device_fw_key" | $jq -j '.keys[] | select(.image == "RecoveryMode") | .filename')
-        "$dir/ibootim" "$ipsw_customlogo" recovery.raw
-        "$dir/img3maker" -f recovery.raw -o recovery.img3 -t recm
+        fourcc="recm"
+        [[ $device_target_powder == 1 ]] && fourcc="recb"
+        "$dir/ibootim" "$ipsw_customrecovery" recovery.raw
+        "$dir/img3maker" -f recovery.raw -o recovery.img3 -t $fourcc
         if [[ ! -s recovery.img3 ]]; then
             error "Converting custom recovery failed. Check your image"
         fi
@@ -4904,7 +4903,7 @@ ipsw_prepare_ios4single() {
     done < manifest.base
     rm -f manifest.base
 
-    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--retag" "logo" "log4")
+    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--retag" "logo" "logb" "--retag" "recm" "recb")
     case $device_target_vers in
         4.2.9 | 4.2.10 ) :;;
         * ) ExtraArr+=("--433");;
@@ -4928,18 +4927,31 @@ ipsw_prepare_ios4single() {
         echo "iBoot2.img3" >> $all_flash2/manifest
     fi
 
-    log "AppleLogo"
-    local logo_name="$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "AppleLogo") | .filename')"
-    if [[ -n $ipsw_customlogo ]]; then
-        ipsw_prepare_logos_convert
-        mv $all_flash/$logoname $logo_name
-    else
-        file_extract_from_archive "$ipsw_path.ipsw" $all_flash/$logo_name
-        echo "0000010: 3467" | xxd -r - $logo_name
-        echo "0000020: 3467" | xxd -r - $logo_name
-    fi
-    mv $logo_name $all_flash2/applelogo4.img3
-    echo "applelogo4.img3" >> $all_flash2/manifest
+    ipsw_prepare_logos_convert
+    local comp
+    local name
+    local custom
+    local nor
+    for comp in AppleLogo RecoveryMode; do
+        log "Add $device_target_vers $comp to all_flash"
+        name="$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "'$comp'") | .filename')"
+        if [[ $comp == "AppleLogo" ]]; then
+            custom="$ipsw_customlogo"
+            nor="applelogob.img3"
+        else
+            custom="$ipsw_customrecovery"
+            nor="recoverymodeb.img3"
+        fi
+        if [[ -n $custom ]]; then
+            mv $all_flash/$name $name
+        else
+            file_extract_from_archive "$ipsw_path.ipsw" $all_flash/$name
+            echo "0000010: 62" | xxd -r - $name
+            echo "0000020: 62" | xxd -r - $name
+        fi
+        mv $name $all_flash2/$nor
+        echo "$nor" >> $all_flash2/manifest
+    done
     ipsw_img3_pad $all_flash2/*.img3
 
     ipsw_prepare_32bit $iboot
@@ -5940,7 +5952,7 @@ ipsw_prepare_ios4powder() {
         ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
     fi
 
-    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--retag" "logo" "log4")
+    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--retag" "logo" "logb" "--retag" "recm" "recb")
     case $device_target_vers in
         4.3.[45] ) :;;
         * ) ExtraArr+=("--433");;
@@ -5981,16 +5993,7 @@ ipsw_prepare_ios4powder() {
 
     ipsw_prepare_battery_images
     ipsw_prepare_ios4patches
-    if [[ -n $ipsw_customlogo ]]; then
-        ipsw_prepare_logos_add
-    else
-        log "Patch AppleLogo"
-        local applelogo_name=$(echo "$device_fw_key" | $jq -j '.keys[] | select(.image == "AppleLogo") | .filename')
-        file_extract_from_archive temp.ipsw $all_flash/$applelogo_name
-        echo "0000010: 3467" | xxd -r - $applelogo_name
-        echo "0000020: 3467" | xxd -r - $applelogo_name
-        mv $applelogo_name $all_flash/$applelogo_name
-    fi
+    ipsw_prepare_logos_add
 
     log "Add all to custom IPSW"
     if [[ $device_type != "iPad1,1" ]]; then
@@ -6065,7 +6068,7 @@ ipsw_prepare_powder() {
     fi
     case $device_target_vers in
         [789]* ) :;;
-        * ) ExtraArr+=("--retag" "logo" "logb");;
+        * ) ExtraArr+=("--retag" "logo" "logb" "--retag" "recm" "recb");;
     esac
     if [[ $device_type == "iPhone5,3" || $device_type == "iPhone5,4" ]] && [[ $device_base_vers == "7.0"* ]]; then
         ipsw_powder_5c70=1
@@ -6131,7 +6134,7 @@ ipsw_prepare_powder() {
         case $device_target_vers in
             [789]* ) :;;
             * )
-                patch_iboot --retag logo logb
+                patch_iboot --retag logo logb --retag recm recb
                 mkdir -p $all_flash
                 mv iBoot*.img3 $all_flash
                 zip -r0 temp.ipsw $all_flash/iBoot*.img3
@@ -10524,20 +10527,13 @@ menu_ipsw() {
             echo
         fi
 
-        if [[ $ipsw_cancustomlogo2 == 1 ]]; then
-            print "* You can select your own custom Apple logo image. This is optional and an experimental option"
-            print "* Note: The images must be in PNG format, and up to your device resolution"
-            print "* Note 2: The custom images might not work, current support is spotty"
-            if [[ -n $ipsw_customlogo ]]; then
-                print "* Custom Apple logo: $ipsw_customlogo"
-            else
-                print "* No custom Apple logo selected"
-            fi
-            menu_items+=("Select Apple Logo")
-            echo
-        elif [[ $ipsw_cancustomlogo == 1 ]]; then
+        if [[ $ipsw_cancustomlogo == 1 || $ipsw_cancustomlogo2 == 1 ]]; then
             print "* You can select your own custom logo and recovery image. This is optional and an experimental option"
-            print "* Note: The images must be in PNG format, and up to 320x480 resolution"
+            if [[ $ipsw_cancustomlogo2 == 1 ]]; then
+                print "* Note: The images must be in PNG format, and up to your device resolution"
+            else
+                print "* Note: The images must be in PNG format, and up to 320x480 resolution"
+            fi
             print "* Note 2: The custom images might not work, current support is spotty"
             if [[ -n $ipsw_customlogo ]]; then
                 print "* Custom Apple logo: $ipsw_customlogo"
