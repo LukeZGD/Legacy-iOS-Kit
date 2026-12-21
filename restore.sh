@@ -3053,7 +3053,7 @@ img3_decrypt_args() {
     # A4 img3s are decrypted with the GID key, only for images of the same device
     if [[ $(head -c 4 "$1") == "3gmI" ]]; then
         "$dir/reimagine" "$1" -b >/dev/null 2>&1 || return 0
-        [[ $device_proc == 4 ]] && echo "--8930-gid" && return
+        [[ $device_type == iPhone3,* || $device_type == iPad1,1 || $device_type == iPod4,1 ]] && echo "--8930-gid" && return
     fi
     [[ -n $2 && -n $3 ]] && echo "-iv $2 -k $3"
 }
