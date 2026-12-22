@@ -108,6 +108,7 @@
     - iPhone XS, XR, 11, SE 2020 (including Pro/Max variants)
     - iPad mini 5
     - iPad Air 3
+    - iPad 8, 9
     - See the ["A12/A13 Tethered" wiki page](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/A12-A13-Tethered)
 - Restoring to other unsigned versions without blobs is supported on the following devices and target version range:
     - iPhone 2G, 3G, 3GS, iPod touch 1, touch 2 - All versions are supported

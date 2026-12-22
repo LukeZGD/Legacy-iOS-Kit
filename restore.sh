@@ -1713,11 +1713,8 @@ device_get_info() {
     case $device_type in
         iPad[67],* ) device_checkm8ipad=1;;
     esac
-    if [[ $device_proc == 12 || $device_proc == 13 ]]; then
-        case $device_type in
-            iPad8,* | iPad11,[67] | iPad12,* ) :;;
-            * ) device_usbliter8=1;;
-        esac
+    if [[ $device_proc == 1[23] && $device_type != iPad8,* ]]; then
+        device_usbliter8=1
     fi
 
     # ipod nano

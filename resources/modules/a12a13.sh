@@ -44,6 +44,47 @@ a12a13_values_init() {
             esac
         ;;
 
+        iPad11,[67] )
+            REFER="ipad11b"
+            REFER2="ipad11b"
+            AOP14="aopfw-ipad11baop.im4p"
+            AOP="aopfw-ipad11baop.RELEASE.im4p"
+            IOFW="SmartIOFirmware_ASCv2.im4p"
+            GFX="armfw_g11p.im4p"
+            ISP="adc-petra-j17x.im4p"
+            ANE="h11_ane_fw_quin.im4p"
+            AVE="AppleAVE2FW_H11.im4p"
+            KERNEL2="kernelcache.release.ipad11x"
+
+            if [[ $device_type == iPad11,6 ]]; then
+                MTFW="J171a_Multitouch.im4p"
+            else
+                MTFW="J172a_Multitouch.im4p"
+            fi
+        ;;
+
+        iPad12,[12] )
+            REFER="ipad12p"
+            REFER2="ipad12p"
+            AOP14="aopfw-ipad12paop.im4p"
+            AOP="aopfw-ipad12paop.RELEASE.im4p"
+            IOFW="SmartIOFirmware_ASCv2.im4p"
+            GFX="armfw_g12p.im4p"
+            ISP="adc-zelus-j18x.im4p"
+            ANE="h12_ane_fw_metis.im4p"
+            AVE="AppleAVE2FW_H12.im4p"
+            KERNEL2="kernelcache.release.ipad12x"
+
+            case "$device_type" in
+                iPad12,1 )
+                    MTFW="J181_Multitouch.im4p"
+                ;;
+                iPad12,2 )
+                    MTFW="J182_Multitouch.im4p"
+                ;;
+            esac
+        ;;
+
         iPhone11,[246] )
             REFER="iphone11"
             AOP14="aopfw-iphone11aop.im4p"
