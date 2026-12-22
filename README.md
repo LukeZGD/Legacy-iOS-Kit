@@ -173,7 +173,7 @@
 - [futurerestore](https://github.com/LukeZGD/futurerestore) - LukeZGD fork (multiple branches, based on [futurerestore nightly](https://github.com/futurerestore/futurerestore/))
 - [kairos](https://github.com/justtestingafewthings/kairos) - testingthings; iBoot patcher
 - [reimagine](https://github.com/justtestingafewthings/reimagine) - testingthings; IMG3 tool used in place of xpwntool
-- [Kernel64Patcher](https://github.com/justtestingafewthings/Kernel64Patcher) - iH8sn0w; testingthings fork
+- [Kernel64Patcher](https://github.com/justtestingafewthings/Kernel64Patcher) - Ralph0045; testingthings fork
 - [idevicerestore](https://github.com/LukeZGD/idevicerestore) - libimobiledevice; LukeZGD fork with changes from [testingthings](https://github.com/justtestingafewthings/idevicerestore)
 - [kloader from Odysseus](https://www.youtube.com/watch?v=fh0tB6fp0Sc)
 - [kloader from axi0mX](https://github.com/axi0mX/ios-kexec-utils/blob/master/kloader) (used on iOS 4/5 only)

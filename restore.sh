@@ -1833,16 +1833,16 @@ device_get_info() {
             device_latest_build="20H392"
         ;;
         iPad7,[123456] )
-            device_latest_vers="17.7.11"
-            device_latest_build="21H461"
+            device_latest_vers="17.7.12"
+            device_latest_build="21H472"
         ;;
         iPad7,1[12] | iPhone11,* )
-            device_latest_vers="18.7.12"
-            device_latest_build="22H390"
+            device_latest_vers="18.7.13"
+            device_latest_build="22H401"
         ;;
         iPad8,[12345678] | iPad11,* )
-            device_latest_vers="26.7.3"
-            device_latest_build="23H131"
+            device_latest_vers="26.7.5"
+            device_latest_build="23H250"
         ;;
     esac
     # if latest vers is not set, copy use vers to latest
