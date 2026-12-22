@@ -43,6 +43,7 @@ These binaries use the same source on Linux and macOS.
 | jq                   | https://jqlang.org |
 | kairos               | https://github.com/justtestingafewthings/kairos |
 | Kernel64Patcher     | https://github.com/justtestingafewthings/Kernel64Patcher |
+| Kernel64Patcher2     | https://github.com/LukeZGD/Kernel64Patcher |
 | kerneldiff           | https://gist.github.com/LukeZGD/8c719b613ca28d6883552437bdd500de |
 | KPlooshFinder        | https://github.com/LukeZGD/KPlooshFinder |
 | ldid                | https://github.com/ProcursusTeam/ldid/releases/tag/v2.1.5-procursus7 |

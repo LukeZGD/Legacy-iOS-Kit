@@ -313,10 +313,10 @@ device_a12a13_ipsw_tethered() {
     log "Starting kernel patch"
     "$dir/img4" -i tmp1/$KERNEL -o kernel.raw
     case $target_vers_maj in
-        13 ) "$dir/Kernel64Patcher" kernel.raw kernelboot.patch -b13 -n;;
-        14 ) "$dir/Kernel64Patcher" kernel.raw kernelboot.patch -b;;
-        15 ) "$dir/Kernel64Patcher" kernel.raw kernelboot.patch -we;;
-        16 ) "$dir/Kernel64Patcher" kernel.raw kernelboot.patch -we -d;;
+        13 ) "$dir/Kernel64Patcher2" kernel.raw kernelboot.patch -b13 -n;;
+        14 ) "$dir/Kernel64Patcher2" kernel.raw kernelboot.patch -b;;
+        15 ) "$dir/Kernel64Patcher2" kernel.raw kernelboot.patch -we;;
+        16 ) "$dir/Kernel64Patcher2" kernel.raw kernelboot.patch -we -d;;
     esac
     case $target_vers_maj in
         1[45] )
