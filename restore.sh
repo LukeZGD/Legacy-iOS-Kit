@@ -4900,7 +4900,13 @@ ipsw_prepare_ios4single() {
     done < manifest.base
     rm -f manifest.base
 
-    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--retag" "logo" "logb" "--retag" "recm" "recb")
+    local ExtraArr=("--boot-partition" "--boot-ramdisk")
+    local comps=()
+    # the 5.1.1 iBoot HFS exploit on ipad 1 hangs with extra images in NOR, which shift its heap
+    if [[ $device_type != "iPad1,1" ]]; then
+        ExtraArr+=("--retag" "logo" "logb" "--retag" "recm" "recb")
+        comps=(AppleLogo RecoveryMode)
+    fi
     case $device_target_vers in
         4.2.9 | 4.2.10 ) :;;
         * ) ExtraArr+=("--433");;
@@ -4912,9 +4918,7 @@ ipsw_prepare_ios4single() {
     [[ -n $device_bootargs ]] && bootargs+=" $device_bootargs"
     ExtraArr+=("-b" "$bootargs")
     patch_iboot "${ExtraArr[@]}"
-    if [[ $device_type == "iPad1,1" && $target_vers_maj == 3 ]]; then
-        cp iBoot ../saved/iPad1,1/iBoot3_$device_ecid
-    elif [[ $device_type == "iPad1,1" ]]; then
+    if [[ $device_type == "iPad1,1" ]]; then
         cp iBoot iBEC
         tar -cvf iBoot.tar iBEC
         iboot="iboot"
@@ -4924,12 +4928,12 @@ ipsw_prepare_ios4single() {
         echo "iBoot2.img3" >> $all_flash2/manifest
     fi
 
-    ipsw_prepare_logos_convert
+    [[ -n ${comps[*]} ]] && ipsw_prepare_logos_convert
     local comp
     local name
     local custom
     local nor
-    for comp in AppleLogo RecoveryMode; do
+    for comp in "${comps[@]}"; do
         log "Add $device_target_vers $comp to all_flash"
         name="$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "'$comp'") | .filename')"
         if [[ $comp == "AppleLogo" ]]; then
@@ -5735,7 +5739,17 @@ ipsw_prepare_multipatch() {
     "$dir/hfsplus" RestoreRamdisk.dec rm usr/local/share/restore/$options_plist
     "$dir/hfsplus" RestoreRamdisk.dec add options2.plist usr/local/share/restore/$options_plist
 
-    if [[ $target_vers_maj == 3 ]]; then
+    if [[ $device_type == "iPad1,1" || $device_type == "iPod3,1" ]] && [[ $target_vers_maj == 3 && $device_target_powder == 1 ]]; then
+        log "Adding exploit and reboot3"
+        rm -rf src
+        cp -R ../resources/firmware/src .
+        ipsw_prepare_powder_exploit
+        "$dir/hfsplus" RestoreRamdisk.dec mv sbin/reboot sbin/reboot_
+        "$dir/hfsplus" RestoreRamdisk.dec add src/reboot3 sbin/reboot
+        "$dir/hfsplus" RestoreRamdisk.dec chmod 755 sbin/reboot
+        "$dir/hfsplus" RestoreRamdisk.dec chown 0:0 sbin/reboot
+        "$dir/hfsplus" RestoreRamdisk.dec add $device_powder_exploit exploit
+    elif [[ $target_vers_maj == 3 ]]; then
         :
     elif [[ $device_target_powder == 1 ]]; then
         local bin_tar="bin.tar"
@@ -5949,7 +5963,10 @@ ipsw_prepare_ios4powder() {
         ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
     fi
 
-    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--retag" "logo" "logb" "--retag" "recm" "recb")
+    local ExtraArr=("--boot-partition" "--boot-ramdisk")
+    if [[ $device_type != "iPad1,1" ]]; then
+        ExtraArr+=("--retag" "logo" "logb" "--retag" "recm" "recb")
+    fi
     case $device_target_vers in
         4.3.[45] ) :;;
         * ) ExtraArr+=("--433");;
@@ -7083,11 +7100,6 @@ restore_prepare() {
                     ;;
                     * ) restore_idevicerestore;;
                 esac
-                if [[ $target_vers_maj == 3 || $target_vers_maj == 4 ]]; then
-                    echo
-                    log "The device may enter recovery mode after the restore"
-                    print "* To fix this, go to: Useful Utilities -> Disable/Enable Exploit -> Enable Exploit"
-                fi
             elif [[ $device_target_vers == "4.1" ]]; then
                 restore_latest
                 if [[ $device_type == "iPhone2,1" ]]; then
@@ -8391,24 +8403,6 @@ device_ramdisk_setnvram() {
 
 device_ramdisk_ios3exploit() {
     log "iOS 3.x detected, running exploit commands"
-    local fdisk_out="$($ssh -p $ssh_port root@127.0.0.1 "fdisk /dev/rdisk0")"
-    echo "$fdisk_out"
-    local offset="$(echo "$fdisk_out" | grep AF | head -1)"
-    offset="${offset##*-}"
-    offset="$(echo ${offset%]*} | tr -d ' ')"
-    offset=$((offset+63))
-    local sector_size="$(echo "$fdisk_out" | grep "Sector size" | awk '{print $3}')"
-    local partition_size=$((65536/sector_size))
-    log "Got offset $offset"
-    log "Got sector size $sector_size. Partition size will be $partition_size"
-    $ssh -p $ssh_port root@127.0.0.1 "echo -e 'e 3\nAF\n\n${offset}\n${partition_size}\nw\ny\nq\n' | fdisk -e /dev/rdisk0"
-    echo
-    log "Writing exploit ramdisk"
-    $scp -P $ssh_port ../resources/firmware/src/target/$device_model/9B206/exploit root@127.0.0.1:/
-    $ssh -p $ssh_port root@127.0.0.1 "dd of=/dev/rdisk0s3 if=/exploit bs=64k count=1"
-    if [[ $device_type == "iPad1,1" ]]; then
-        $scp -P $ssh_port ../saved/iPad1,1/iBoot3_$device_ecid root@127.0.0.1:/mnt1/iBEC
-    fi
     if [[ -n $($ssh -p $ssh_port root@127.0.0.1 "ls /mnt1/bin/bash 2>/dev/null") ]]; then
         log "fstab"
         $scp -P $ssh_port $jelbrek/fstab_new root@127.0.0.1:/mnt1/private/etc/fstab
