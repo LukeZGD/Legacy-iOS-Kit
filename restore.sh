@@ -4912,9 +4912,8 @@ ipsw_prepare_ios4single() {
     [[ -n $device_bootargs ]] && bootargs+=" $device_bootargs"
     ExtraArr+=("-b" "$bootargs")
     patch_iboot "${ExtraArr[@]}"
-    if [[ $device_type == "iPad1,1" && $target_vers_maj == 3 ]]; then
-        cp iBoot ../saved/iPad1,1/iBoot3_$device_ecid
-    elif [[ $device_type == "iPad1,1" ]]; then
+    if [[ $device_type == "iPad1,1" ]]; then
+        [[ $target_vers_maj == 3 ]] && cp iBoot ../saved/iPad1,1/iBoot3_$device_ecid
         cp iBoot iBEC
         tar -cvf iBoot.tar iBEC
         iboot="iboot"
@@ -5735,7 +5734,17 @@ ipsw_prepare_multipatch() {
     "$dir/hfsplus" RestoreRamdisk.dec rm usr/local/share/restore/$options_plist
     "$dir/hfsplus" RestoreRamdisk.dec add options2.plist usr/local/share/restore/$options_plist
 
-    if [[ $target_vers_maj == 3 ]]; then
+    if [[ $device_type == "iPad1,1" || $device_type == "iPod3,1" ]] && [[ $target_vers_maj == 3 && $device_target_powder == 1 ]]; then
+        log "Adding exploit and reboot3"
+        rm -rf src
+        cp -R ../resources/firmware/src .
+        ipsw_prepare_powder_exploit
+        "$dir/hfsplus" RestoreRamdisk.dec mv sbin/reboot sbin/reboot_
+        "$dir/hfsplus" RestoreRamdisk.dec add src/reboot3 sbin/reboot
+        "$dir/hfsplus" RestoreRamdisk.dec chmod 755 sbin/reboot
+        "$dir/hfsplus" RestoreRamdisk.dec chown 0:0 sbin/reboot
+        "$dir/hfsplus" RestoreRamdisk.dec add $device_powder_exploit exploit
+    elif [[ $target_vers_maj == 3 ]]; then
         :
     elif [[ $device_target_powder == 1 ]]; then
         local bin_tar="bin.tar"
@@ -7083,11 +7092,6 @@ restore_prepare() {
                     ;;
                     * ) restore_idevicerestore;;
                 esac
-                if [[ $target_vers_maj == 3 || $target_vers_maj == 4 ]]; then
-                    echo
-                    log "The device may enter recovery mode after the restore"
-                    print "* To fix this, go to: Useful Utilities -> Disable/Enable Exploit -> Enable Exploit"
-                fi
             elif [[ $device_target_vers == "4.1" ]]; then
                 restore_latest
                 if [[ $device_type == "iPhone2,1" ]]; then
