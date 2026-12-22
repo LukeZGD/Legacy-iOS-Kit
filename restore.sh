@@ -8401,9 +8401,13 @@ device_ramdisk_setnvram() {
                     fi
                 fi
             ;;
-            iPhone4,1 )
-                read -p "$(input "Select base version: Y for iOS 6.1.3 (DRA v6), N for iOS 7.1.x (Y/n) ")" opt
-                if [[ $opt == 'N' || $opt == 'n' ]]; then
+            iPad2,[123] | iPhone4,1 )
+                local selection=("iOS 7.1.x" "iOS 6.1.3 (DRA v6)" "iOS 5.x")
+                input "Select base version:"
+                select_option "${selection[@]}"
+                local base="${selection[$?]}"
+                if [[ $base == "iOS 7"* ]] ||
+                   [[ $base == "iOS 6"* && $device_type != "iPhone4,1" ]]; then
                     $ssh -p $ssh_port root@127.0.0.1 "$boot_ramdisk"
                 fi
             ;;
