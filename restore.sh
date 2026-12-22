@@ -4919,7 +4919,6 @@ ipsw_prepare_ios4single() {
     ExtraArr+=("-b" "$bootargs")
     patch_iboot "${ExtraArr[@]}"
     if [[ $device_type == "iPad1,1" ]]; then
-        [[ $target_vers_maj == 3 ]] && cp iBoot ../saved/iPad1,1/iBoot3_$device_ecid
         cp iBoot iBEC
         tar -cvf iBoot.tar iBEC
         iboot="iboot"
@@ -8404,24 +8403,6 @@ device_ramdisk_setnvram() {
 
 device_ramdisk_ios3exploit() {
     log "iOS 3.x detected, running exploit commands"
-    local fdisk_out="$($ssh -p $ssh_port root@127.0.0.1 "fdisk /dev/rdisk0")"
-    echo "$fdisk_out"
-    local offset="$(echo "$fdisk_out" | grep AF | head -1)"
-    offset="${offset##*-}"
-    offset="$(echo ${offset%]*} | tr -d ' ')"
-    offset=$((offset+63))
-    local sector_size="$(echo "$fdisk_out" | grep "Sector size" | awk '{print $3}')"
-    local partition_size=$((65536/sector_size))
-    log "Got offset $offset"
-    log "Got sector size $sector_size. Partition size will be $partition_size"
-    $ssh -p $ssh_port root@127.0.0.1 "echo -e 'e 3\nAF\n\n${offset}\n${partition_size}\nw\ny\nq\n' | fdisk -e /dev/rdisk0"
-    echo
-    log "Writing exploit ramdisk"
-    $scp -P $ssh_port ../resources/firmware/src/target/$device_model/9B206/exploit root@127.0.0.1:/
-    $ssh -p $ssh_port root@127.0.0.1 "dd of=/dev/rdisk0s3 if=/exploit bs=64k count=1"
-    if [[ $device_type == "iPad1,1" ]]; then
-        $scp -P $ssh_port ../saved/iPad1,1/iBoot3_$device_ecid root@127.0.0.1:/mnt1/iBEC
-    fi
     if [[ -n $($ssh -p $ssh_port root@127.0.0.1 "ls /mnt1/bin/bash 2>/dev/null") ]]; then
         log "fstab"
         $scp -P $ssh_port $jelbrek/fstab_new root@127.0.0.1:/mnt1/private/etc/fstab
