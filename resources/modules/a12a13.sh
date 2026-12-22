@@ -178,15 +178,10 @@ device_a12a13_ipsw_tethered() {
     local key=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "iBSS") | .key')
     log "Got iBSS ivkey: ${iv}${key}"
     "$dir/img4" -i tmp1/Firmware/dfu/$IBSS -o iBSS.raw -k ${iv}${key}
-    if (( target_vers_maj >= 15 )) || [[ $device_proc == 13 && $target_vers_maj == 14 ]]; then
-        log "iBootPatch patches"
-        "$dir/iBootPatch" iBSS.raw $boot_folder/iBSS.patch
-        "$dir/iBootPatch" -v -b "-v" iBSS.raw iBSS.patchboot
-    else
-        log "iBoot64Patcher patches"
-        "$dir/iBoot64Patcher" iBSS.raw $boot_folder/iBSS.patch
-        "$dir/iBoot64Patcher" iBSS.raw iBSS.patchboot -b "-v"
-    fi
+    log "iBootPatch patches"
+    "$dir/iBootPatch" iBSS.raw $boot_folder/iBSS.patch
+    "$dir/iBootPatch" -v -b "-v" iBSS.raw iBSS.patchboot
+    log "iBootpatch2"
     "$dir/iBootpatch2" iBSS.patchboot $boot_folder/iBSS.boot
     "$dir/img4" -i $boot_folder/iBSS.patch -o tmp2/Firmware/dfu/$IBEC -A -T ibec
 
@@ -517,7 +512,7 @@ menu_ipsw_a12a13_tethered() {
 
         local lo="14.0 beta 4"
         local hi="16.6.1"
-        [[ $device_proc == 13 ]] && lo="13.4"
+        [[ $device_proc == 13 ]] && lo="16.0" # "13.4"
 
         if [[ -n $ipsw_path ]]; then
             print "* Selected Target IPSW: $ipsw_path.ipsw"
@@ -527,8 +522,11 @@ menu_ipsw_a12a13_tethered() {
             else
                 warn "Selected Target IPSW failed validation, proceed with caution"
             fi
-            if (( target_vers_maj > 16 || target_vers_maj < 13 )) ||    # iOS 12 and 17+
-               (( target_vers_maj == 13 && target_vers_min < 4 )); then # iOS 13.3.1-
+            # if (( target_vers_maj > 16 || target_vers_maj < 13 )) ||    # iOS 12 and 17+
+            #    (( target_vers_maj == 13 && target_vers_min < 4 )) ||    # iOS 13.3.1-
+            #    (( device_proc == 12 && target_vers_maj < 14 )); then
+            if (( target_vers_maj > 16 || target_vers_maj < 14 )) ||
+               (( device_proc == 13 && target_vers_maj < 16 )); then
                 warn "The selected IPSW version is not supported. Select a supported IPSW to continue."
                 print "* Supported iOS versions: $lo to $hi"
             fi
@@ -562,7 +560,8 @@ menu_ipsw_a12a13_tethered() {
         if [[ -n $ipsw_path && -n $ipsw_base_path ]]; then
             if [[ $device_proc == 13 ]]; then
                 case $device_target_vers in
-                    13.[4567]* | 1[456].* ) menu_items+=("$start");;
+                    # 13.[4567]* | 1[456].* ) menu_items+=("$start");;
+                    16.* ) menu_items+=("$start");;
                 esac
             else
                 case $device_target_vers in
