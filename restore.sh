@@ -4900,7 +4900,13 @@ ipsw_prepare_ios4single() {
     done < manifest.base
     rm -f manifest.base
 
-    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--retag" "logo" "logb" "--retag" "recm" "recb")
+    local ExtraArr=("--boot-partition" "--boot-ramdisk")
+    local comps=()
+    # the 5.1.1 iBoot HFS exploit on ipad 1 hangs with extra images in NOR, which shift its heap
+    if [[ $device_type != "iPad1,1" ]]; then
+        ExtraArr+=("--retag" "logo" "logb" "--retag" "recm" "recb")
+        comps=(AppleLogo RecoveryMode)
+    fi
     case $device_target_vers in
         4.2.9 | 4.2.10 ) :;;
         * ) ExtraArr+=("--433");;
@@ -4923,12 +4929,12 @@ ipsw_prepare_ios4single() {
         echo "iBoot2.img3" >> $all_flash2/manifest
     fi
 
-    ipsw_prepare_logos_convert
+    [[ -n ${comps[*]} ]] && ipsw_prepare_logos_convert
     local comp
     local name
     local custom
     local nor
-    for comp in AppleLogo RecoveryMode; do
+    for comp in "${comps[@]}"; do
         log "Add $device_target_vers $comp to all_flash"
         name="$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "'$comp'") | .filename')"
         if [[ $comp == "AppleLogo" ]]; then
@@ -5958,7 +5964,10 @@ ipsw_prepare_ios4powder() {
         ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
     fi
 
-    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--retag" "logo" "logb" "--retag" "recm" "recb")
+    local ExtraArr=("--boot-partition" "--boot-ramdisk")
+    if [[ $device_type != "iPad1,1" ]]; then
+        ExtraArr+=("--retag" "logo" "logb" "--retag" "recm" "recb")
+    fi
     case $device_target_vers in
         4.3.[45] ) :;;
         * ) ExtraArr+=("--433");;
