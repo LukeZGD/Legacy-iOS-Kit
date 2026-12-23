@@ -4715,6 +4715,27 @@ ipsw_ppn_pools_flag() {
     esac
 }
 
+ipsw_ppn_reformat_flag() {
+    case $device_type in
+        iPhone3,* | iPod4,1 ) [[ $target_vers_maj == 4 ]] && echo "--ppn-reformat";;
+    esac
+}
+
+ipsw_patch_kernel_ppn_reformat() {
+    # usage: ipsw_patch_kernel_ppn_reformat <decrypted kernelcache img3>
+    [[ -z $(ipsw_ppn_reformat_flag) ]] && return
+    log "Patch kernelcache for newer PPN NAND signatures"
+    rm -f kernelcache.ppn.dec kernelcache.ppn.patched
+    "$dir/reimagine" "$1" kernelcache.ppn.dec -x -r
+    "$dir/Kernel64Patcher" kernelcache.ppn.dec kernelcache.ppn.patched $(ipsw_ppn_reformat_flag)
+    if [[ -s kernelcache.ppn.patched ]] && img3_kernel_repack kernelcache.ppn.patched "$1.ppn" "$1"; then
+        mv "$1.ppn" "$1"
+    else
+        warn "Failed to patch kernelcache for newer PPN NAND signatures, restoring later hardware may fail."
+    fi
+    rm -f kernelcache.ppn.dec kernelcache.ppn.patched
+}
+
 ipsw_prepare_later_nand() {
     local flags="$(ipsw_nand_chips_flag) $(ipsw_ppn_pools_flag)"
     local ibec="Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu"
@@ -5540,10 +5561,10 @@ ipsw_prepare_partition_script() {
 
 ipsw_prepare_reboot4() {
     # prepare reboot4 binary: see resources/firmware/src/reboot4.c
-    local reboot4="src/reboot4_nbr" # no boot-ramdisk
-    case $device_type in
-        iPad2,[123] | iPod4,1 ) reboot4="src/reboot4" # with boot-ramdisk
-    esac
+    local reboot4="src/reboot4" # with boot-ramdisk
+    if [[ $device_base_vers == "5."* || $device_type == "iPhone3,1" ]]; then
+        reboot4="src/reboot4_nbr" # no boot-ramdisk
+    fi
     log "Preparing reboot4 binary: $reboot4"
     cp $reboot4 partition
 }
@@ -5672,6 +5693,7 @@ ipsw_prepare_multipatch() {
             ;;
             "Kernelcache" )
                 "$dir/reimagine" $name Downgrade/RestoreKernelCache $(img3_decrypt_args $name $iv $key)
+                ipsw_patch_kernel_ppn_reformat Downgrade/RestoreKernelCache
                 zip -r0 temp.ipsw Downgrade/RestoreKernelCache
             ;;
             * )
@@ -8377,9 +8399,13 @@ device_ramdisk_setnvram() {
                     fi
                 fi
             ;;
-            iPhone4,1 )
-                read -p "$(input "Select base version: Y for iOS 6.1.3 (DRA v6), N for iOS 7.1.x (Y/n) ")" opt
-                if [[ $opt == 'N' || $opt == 'n' ]]; then
+            iPad2,[123] | iPhone4,1 )
+                local selection=("iOS 7.1.x" "iOS 6.1.3 (DRA v6)" "iOS 5.x")
+                input "Select base version:"
+                select_option "${selection[@]}"
+                local base="${selection[$?]}"
+                if [[ $base == "iOS 7"* ]] ||
+                   [[ $base == "iOS 6"* && $device_type != "iPhone4,1" ]]; then
                     $ssh -p $ssh_port root@127.0.0.1 "$boot_ramdisk"
                 fi
             ;;
