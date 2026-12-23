@@ -5560,7 +5560,7 @@ ipsw_prepare_partition_script() {
 }
 
 ipsw_prepare_reboot4() {
-    # prepare reboot4 binary: https://gist.github.com/LukeZGD/2d4a2416775f88c8c9fd20e2e12179b7
+    # prepare reboot4 binary: see resources/firmware/src/reboot4.c
     local reboot4="src/reboot4" # with boot-ramdisk
     if [[ $device_base_vers == "5."* || $device_type == "iPhone3,1" ]]; then
         reboot4="src/reboot4_nbr" # no boot-ramdisk
@@ -5761,7 +5761,7 @@ ipsw_prepare_multipatch() {
     "$dir/hfsplus" RestoreRamdisk.dec rm usr/local/share/restore/$options_plist
     "$dir/hfsplus" RestoreRamdisk.dec add options2.plist usr/local/share/restore/$options_plist
 
-    if [[ $device_type == "iPad1,1" || $device_type == "iPod3,1" ]] && [[ $target_vers_maj == 3 && $device_target_powder == 1 ]]; then
+    if [[ $target_vers_maj == 3 && $device_target_powder == 1 ]]; then
         log "Adding exploit and reboot3"
         rm -rf src
         cp -R ../resources/firmware/src .
@@ -5771,8 +5771,6 @@ ipsw_prepare_multipatch() {
         "$dir/hfsplus" RestoreRamdisk.dec chmod 755 sbin/reboot
         "$dir/hfsplus" RestoreRamdisk.dec chown 0:0 sbin/reboot
         "$dir/hfsplus" RestoreRamdisk.dec add $device_powder_exploit exploit
-    elif [[ $target_vers_maj == 3 ]]; then
-        :
     elif [[ $device_target_powder == 1 ]]; then
         local bin_tar="bin.tar"
         log "Adding exploit and partition stuff"
@@ -7111,8 +7109,8 @@ restore_prepare() {
                  [[ $device_target_vers == "4.1" && $ipsw_jailbreak == 1 && $device_target_powder != 1 ]]; then
                 restore_idevicerestore
             elif [[ $device_target_powder == 1 ]]; then
-                case $device_target_vers in
-                    3* | 4* )
+                case $target_vers_maj in
+                    [34] )
                         shsh_save version $device_latest_vers
                         ipsw_personalize_apticket
                         device_enter_mode pwnDFU

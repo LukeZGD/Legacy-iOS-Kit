@@ -58,7 +58,7 @@ a12a13_values_init() {
 
             if [[ $device_type == iPad11,6 ]]; then
                 MTFW="J171a_Multitouch.im4p"
-            else
+            else # iPad11,7
                 MTFW="J172a_Multitouch.im4p"
             fi
         ;;
@@ -75,14 +75,11 @@ a12a13_values_init() {
             AVE="AppleAVE2FW_H12.im4p"
             KERNEL2="kernelcache.release.ipad12x"
 
-            case "$device_type" in
-                iPad12,1 )
-                    MTFW="J181_Multitouch.im4p"
-                ;;
-                iPad12,2 )
-                    MTFW="J182_Multitouch.im4p"
-                ;;
-            esac
+            if [[ $device_type == iPad12,1 ]]; then
+                MTFW="J181_Multitouch.im4p"
+            else # iPad12,2
+                MTFW="J182_Multitouch.im4p"
+            fi
         ;;
 
         iPhone11,[246] )
