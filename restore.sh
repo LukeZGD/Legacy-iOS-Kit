@@ -363,9 +363,6 @@ set_tool_paths() {
     list of tools set here:
     bspatch, jq, scp, ssh, sha1sum (for macos: shasum -a 1), zenity
 
-    these ones "need" sudo for linux arm, not for others:
-    futurerestore, gaster, idevicerestore, ipwnder, irecovery
-
     tools set here will be executed using:
     $name_of_tool
 
@@ -2450,10 +2447,6 @@ device_enter_mode() {
                 print "* Pwned: $device_pwnd"
                 case $device_proc in
                     [56] ) device_send_unpacked_ibss;;
-                    [789] | 1[01] )
-                        log "gaster reset"
-                        $gaster reset
-                    ;;
                 esac
                 return
             elif [[ $device_mode == "DFU" && $device_srtg != "iBoot"* && $device_type != AppleTV[23]* ]] &&
@@ -2591,9 +2584,6 @@ device_send_unpacked_ibss() {
         $pwnagetool -l pwnediBSS.dfu
         tool_pwned=$?
     elif [[ $device_proc == 6 && $device_pwnd == "meowing" ]]; then
-        log "gaster reset"
-        $gaster reset
-        sleep 1
         log "Sending iBSS..."
         $irecovery -f pwnediBSS.dfu
         tool_pwned=$?
