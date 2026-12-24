@@ -33,3 +33,18 @@ done
 curl -LO https://github.com/ncruces/zenity/releases/download/v0.10.14/zenity_macos.zip
 unzip zenity_macos.zip
 mv zenity output/
+
+curl -LO https://github.com/LukeZGD/daibutsuCFW/releases/download/latest/xpwn_macos.zip
+unzip xpwn_macos.zip
+mv bin/hfsplus bin/ipsw bin/dmg macos/
+rm -rf bin *.zip
+
+curl -LO https://github.com/LukeZGD/powdersn0w_pub/releases/download/latest/powdersn0w_macos.zip
+unzip powdersn0w_macos.zip
+mv bin/powdersn0w bin/ticket bin/validate macos/
+rm -rf bin *.zip
+
+curl -LO https://github.com/1Conan/tsschecker/releases/download/438/tsschecker-macOS-Build_438-RELEASE.tar.xz
+tar -xvf tsschecker-macOS-Build_438-RELEASE.tar.xz
+mv tsschecker macos/
+rm *.xz

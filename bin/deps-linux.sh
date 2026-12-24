@@ -51,20 +51,6 @@ unzip reimagine_linux-x86_64.zip
 mv bin/reimagine linux/x86_64/
 rm -rf bin *.zip
 
-curl -LO https://github.com/LukeZGD/futurerestore/releases/download/latest/futurerestore_new_linux-aarch64.zip
-unzip futurerestore_new_linux-aarch64.zip
-mv bin/futurerestore_new linux/aarch64/
-rm -rf bin *.zip
-
-curl -LO https://github.com/LukeZGD/futurerestore/releases/download/latest/futurerestore_old_linux-aarch64.zip
-curl -LO https://github.com/LukeZGD/futurerestore/releases/download/latest/futurerestore_old_linux-x86_64.zip
-unzip futurerestore_old_linux-aarch64.zip
-mv bin/futurerestore_old linux/aarch64/
-rm -rf bin
-unzip futurerestore_old_linux-x86_64.zip
-mv bin/futurerestore_old linux/x86_64/
-rm -rf bin *.zip
-
 curl -LO https://github.com/LukeZGD/gaster/releases/download/latest/gaster-Linux-aarch64.zip
 curl -LO https://github.com/LukeZGD/gaster/releases/download/latest/gaster-Linux-x86_64.zip
 unzip gaster-Linux-aarch64.zip
@@ -73,14 +59,14 @@ unzip gaster-Linux-x86_64.zip
 mv gaster linux/x86_64/
 rm -rf *.zip
 
-curl -LO https://github.com/g1lbertJB/g1lbertJB/releases/download/v1.1.3/g1lbertJB-linux-aarch64-v1.1.3.zip
-curl -LO https://github.com/g1lbertJB/g1lbertJB/releases/download/v1.1.3/g1lbertJB-linux-x86_64-v1.1.3.zip
-mkdir tmp
-unzip g1lbertJB-linux-aarch64-v1.1.3.zip -d tmp
-mv tmp/gilbertjb tmp/usbmuxd linux/aarch64/
+curl -LO https://github.com/g1lbertJB/g1lbertJB/releases/download/v1.1.4/g1lbertJB-linux-aarch64-v1.1.4.zip
+curl -LO https://github.com/g1lbertJB/g1lbertJB/releases/download/v1.1.4/g1lbertJB-linux-x86_64-v1.1.4.zip
+mkdir -p tmp
+unzip g1lbertJB-linux-aarch64-v1.1.4.zip -d tmp
+mv tmp/usbmuxd linux/aarch64/
 rm -rf tmp/*
-unzip g1lbertJB-linux-x86_64-v1.1.3.zip -d tmp
-mv tmp/gilbertjb tmp/usbmuxd linux/x86_64/
+unzip g1lbertJB-linux-x86_64-v1.1.4.zip -d tmp
+mv tmp/usbmuxd linux/x86_64/
 rm -rf tmp *.zip
 
 curl -LO https://github.com/justtestingafewthings/kairos/releases/download/latest/kairos_linux-aarch64.zip
@@ -102,10 +88,12 @@ rm -rf *.zip
 curl -LO https://github.com/LukeZGD/idevicerestore/releases/download/latest/libimobiledevice_linux-aarch64.zip
 curl -LO https://github.com/LukeZGD/idevicerestore/releases/download/latest/libimobiledevice_linux-x86_64.zip
 unzip libimobiledevice_linux-aarch64.zip
-mv bin/ideviceactivation bin/idevicebackup2 bin/idevicediagnostics bin/ideviceenterrecovery bin/ideviceinfo bin/ideviceinstaller bin/idevicepair bin/idevicerestore bin/idevicesyslog bin/inetcat bin/iproxy bin/irecovery bin/plistutil bin/lib linux/aarch64/
+mv bin/ideviceactivation bin/idevicebackup2 bin/idevicediagnostics bin/ideviceenterrecovery bin/ideviceinfo bin/ideviceinstaller bin/idevicepair bin/idevicerestore bin/idevicesyslog bin/inetcat bin/iproxy bin/irecovery bin/plistutil linux/aarch64/
+mv bin/lib/* linux/aarch64/lib/
 rm -rf bin
 unzip libimobiledevice_linux-x86_64.zip
-mv bin/ideviceactivation bin/idevicebackup2 bin/idevicediagnostics bin/ideviceenterrecovery bin/ideviceinfo bin/ideviceinstaller bin/idevicepair bin/idevicerestore bin/idevicesyslog bin/inetcat bin/iproxy bin/irecovery bin/plistutil bin/lib linux/x86_64/
+mv bin/ideviceactivation bin/idevicebackup2 bin/idevicediagnostics bin/ideviceenterrecovery bin/ideviceinfo bin/ideviceinstaller bin/idevicepair bin/idevicerestore bin/idevicesyslog bin/inetcat bin/iproxy bin/irecovery bin/plistutil linux/x86_64/
+mv bin/lib/* linux/x86_64/lib/
 rm -rf bin *.zip
 
 curl -LO https://github.com/LukeZGD/ios-kexec-utils/releases/download/latest/img3maker_linux-aarch64.zip
@@ -133,11 +121,11 @@ unzip img4tool_linux-x86_64.zip
 mv img4tool/img4tool linux/x86_64/
 rm -rf img4tool *.zip
 
-curl -LO https://github.com/LukeZGD/partialZipBrowser/releases/download/latest/pzb_linux-aarch64.zip
-curl -LO https://github.com/LukeZGD/partialZipBrowser/releases/download/latest/pzb_linux-x86_64.zip
-unzip pzb_linux-aarch64.zip
+curl -LO https://github.com/LukeZGD/partialZipBrowser/releases/download/latest/pzb_linux-aarch64-aws-lc.zip
+curl -LO https://github.com/LukeZGD/partialZipBrowser/releases/download/latest/pzb_linux-x86_64-aws-lc.zip
+unzip pzb_linux-aarch64-aws-lc.zip
 mv pzb/pzb linux/aarch64/
-unzip pzb_linux-x86_64.zip
+unzip pzb_linux-x86_64-aws-lc.zip
 mv pzb/pzb linux/x86_64/
 rm -rf pzb *.zip
 
@@ -206,8 +194,8 @@ unzip sshpass_linux-x86_64.zip
 mv sshpass linux/x86_64/
 rm -rf *.zip
 
-curl -LO https://github.com/1Conan/tsschecker/releases/download/413/tsschecker_linux_aarch64
-curl -LO https://github.com/1Conan/tsschecker/releases/download/413/tsschecker_linux_x86_64
+curl -LO https://github.com/1Conan/tsschecker/releases/download/438/tsschecker_linux_aarch64
+curl -LO https://github.com/1Conan/tsschecker/releases/download/438/tsschecker_linux_x86_64
 mv tsschecker_linux_aarch64 linux/aarch64/tsschecker
 mv tsschecker_linux_x86_64 linux/x86_64/tsschecker
 
@@ -223,6 +211,12 @@ mv kerneldiff linux/aarch64/
 gcc kerneldiff.c -o kerneldiff
 mv kerneldiff linux/x86_64/
 
+curl -LO https://gist.github.com/pwnerblu/c759c0060b5167a411b3b3adfcd07572/raw/07f60ba89b5fc8ab9a5715ddc9a85f6b114f2bd2/patch.c
+aarch64-linux-gnu-gcc patch.c -o iBootPatch
+mv iBootPatch linux/aarch64/
+gcc patch.c -o iBootPatch
+mv iBootPatch linux/x86_64/
+
 curl -LO https://github.com/justtestingafewthings/Kernel64Patcher/releases/download/latest/Kernel64Patcher_linux-aarch64.zip
 curl -LO https://github.com/justtestingafewthings/Kernel64Patcher/releases/download/latest/Kernel64Patcher_linux-x86_64.zip
 unzip Kernel64Patcher_linux-aarch64.zip
@@ -231,4 +225,7 @@ unzip Kernel64Patcher_linux-x86_64.zip
 mv bin/Kernel64Patcher linux/x86_64/
 rm -rf bin *.zip
 
-chmod +x linux/aarch64/* linux/x86_64/*
+mkdir -p linux/arm64/
+mv linux/aarch64/* linux/arm64/
+
+chmod +x linux/arm64/* linux/x86_64/*

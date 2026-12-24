@@ -17,7 +17,6 @@ These binaries use the same source on Linux and macOS.
 | dmg                  | https://github.com/LukeZGD/daibutsuCFW |
 | futurerestore        | https://github.com/LukeZGD/futurerestore (main) |
 | gaster               | https://github.com/LukeZGD/gaster |
-| gilbertjb            | https://github.com/g1lbertJB/g1lbertJB |
 | hfsplus              | https://github.com/LukeZGD/daibutsuCFW |
 | iBoot64Patcher      | https://github.com/LukeZGD/iBoot64Patcher |
 | ibootim              | https://github.com/LukeZGD/ibootim |
@@ -59,7 +58,7 @@ These binaries use the same source on Linux and macOS.
 | sshpass              | https://github.com/LukeZGD/sshpass |
 | ticket               | https://github.com/LukeZGD/powdersn0w_pub |
 | trustcache          | https://github.com/LukeZGD/trustcache |
-| tsschecker           | https://github.com/1Conan/tsschecker/releases/tag/440 |
+| tsschecker           | https://github.com/1Conan/tsschecker/releases/tag/438 |
 | validate             | https://github.com/LukeZGD/powdersn0w_pub |
 
 ### Linux
