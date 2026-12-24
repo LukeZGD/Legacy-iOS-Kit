@@ -17,6 +17,7 @@ These binaries use the same source on Linux and macOS.
 | dmg                  | https://github.com/LukeZGD/daibutsuCFW |
 | futurerestore        | https://github.com/LukeZGD/futurerestore (main) |
 | gaster               | https://github.com/LukeZGD/gaster |
+| hacktivated          | https://github.com/justtestingafewthings/hacktivated |
 | hfsplus              | https://github.com/LukeZGD/daibutsuCFW |
 | iBoot64Patcher      | https://github.com/LukeZGD/iBoot64Patcher |
 | ibootim              | https://github.com/LukeZGD/ibootim |

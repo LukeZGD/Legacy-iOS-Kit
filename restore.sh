@@ -11538,11 +11538,7 @@ menu_usefulutilities() {
             if [[ $device_mode == "Normal" ]] && (( device_vers_maj <= 7 )); then
                 local canhacktivate=
                 case $device_type in
-                    iPhone1,* )
-                        case $device_vers in
-                            3.1* | 4.[12]* ) canhacktivate=1;;
-                        esac
-                    ;;
+                    iPhone1,* ) canhacktivate=1;;
                     iPad1,1 | iPhone[23],* | iPod4,1 )
                         case $device_vers in
                             [34567].* ) canhacktivate=1;;
@@ -11583,7 +11579,7 @@ menu_usefulutilities() {
                 print "* When restoring, make sure to enable both the \"Jailbreak Option\" and \"Hacktivate Option\"."
                 echo
                 print "* Hacktivate Device: This will patch lockdownd/skip activation on your device."
-                print "* Hacktivation is for iOS versions 3.0 to 7.1.2."
+                print "* Hacktivation is for iOS versions 7.1.2 and lower."
                 select_yesno
                 if [[ $? != 1 ]]; then
                     continue
@@ -12263,17 +12259,25 @@ hacktivate_prepare() {
     if [[ -n $device_target_vers ]]; then
         vers="$device_target_vers"
     fi
+
     hacktivate_patch=$(echo ../resources/firmware/FirmwareBundles/Down_"${type}_${vers}_"*.bundle/lockdownd.patch)
-    if [[ $device_type == "iPhone3,3" && $vers == "4.2"* ]] ||
-       [[ $device_type == "iPhone2,1" && $vers == "3.0"* ]] ||
-       [[ $device_proc == 1 && $vers == "3."* && $vers != "3.1.3" ]] ||
-       [[ $vers == "7."* || $ipsw_isbeta == 1 ]]; then
+    if [[ $device_type == "iPhone3,3" && $vers == "4.2"* ]]; then
+        hacktivate_patch="../resources/patch/lockdownd.n92.8E200.patch"
+    elif [[ $device_type == "iPhone2,1" && $vers == "3.0"* ]]; then
+        hacktivate_patch="../resources/patch/lockdownd.n88.7A341.patch"
+    fi
+
+    if [[ $vers == "7."* || $ipsw_isbeta == 1 ]]; then
        hacktivate_dap=1
        log "Hacktivate: data_ark.plist FactoryActivated"
        return
-    elif [[ ! -s "$hacktivate_patch" ]]; then
+    elif [[ ! -s "$hacktivate_patch" && $mode != "device_hacktivate" ]]; then
         error "Hacktivate: There seems to be no lockdownd patch for this device/version combination. Cannot continue."
+    elif [[ ! -s "$hacktivate_patch" ]]; then # use hacktivated
+        log "Hacktivate: Use hacktivated patcher"
+        return
     fi
+
     log "Hacktivate: $hacktivate_patch"
 }
 
@@ -12345,7 +12349,11 @@ device_hacktivate() {
     fi
 
     log "Patching lockdownd"
-    $bspatch lockdownd lockdownd.patched "$hacktivate_patch"
+    if [[ -s "$hacktivate_patch" ]]; then
+        $bspatch lockdownd lockdownd.patched "$hacktivate_patch"
+    else
+        "$dir/hacktivated" lockdownd lockdownd.patched
+    fi
 
     if [[ ! -s lockdownd.patched ]]; then
         if [[ $rd == 1 ]]; then
