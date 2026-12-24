@@ -523,13 +523,10 @@ set_tool_paths() {
             $sudo true
             #(while true; do $sudo true; sleep 60; done) &
             sudoloop_pid=$!
-            a6meowing="$sudo "
             futurerestore="$sudo LD_LIBRARY_PATH=$LD_LIBRARY_PATH "
-            gaster="$sudo "
             idevicerestore="$sudo LD_LIBRARY_PATH=$LD_LIBRARY_PATH "
-            ipwnder="$sudo "
             irecovery="$sudo "
-            primepwn="$sudo "
+            pwnagetool="$sudo "
         fi
         if [[ $(command -v gio) && ! -e ../resources/new && $device_argmode != "none" ]]; then
             log "gio detected. Unmounting all iOS devices with it"
@@ -557,6 +554,7 @@ set_tool_paths() {
                 else
                     $sudo -b "$dir/usbmuxd" -pf &>../saved/usbmuxd.log
                 fi
+                echo Y | $sudo tee /sys/module/usbcore/parameters/old_scheme_first >/dev/null # for pwnagetool
             else
                 warn "Detected existing tmp folder(s), there might be other Legacy iOS Kit instance(s) running"
                 warn "Not running usbmuxd"
@@ -565,7 +563,6 @@ set_tool_paths() {
         if [[ ! -e ../resources/new ]]; then
             install_udev_rules
         fi
-        gaster+="$dir/gaster"
 
     elif [[ $(uname -m) == "iP"* ]]; then
         error "Running Legacy iOS Kit on iOS is not supported (yet)" \
@@ -616,7 +613,6 @@ set_tool_paths() {
         /usr/bin/xattr -cr ../bin/macos
 
         bspatch="$(command -v bspatch)"
-        gaster+="../bin/macos/gaster"
         PlistBuddy="/usr/libexec/PlistBuddy"
         PlistSet="$PlistBuddy"
         sha1sum="$(command -v shasum) -a 1"
@@ -652,7 +648,6 @@ set_tool_paths() {
         chmod +x $dir/*
     fi
 
-    a6meowing+="$dir/a6meowing"
     aria2c="$(command -v aria2c)"
     [[ -z $aria2c ]] && aria2c="$dir/aria2c"
     aria2c+=" --no-conf --download-result=hide"
@@ -663,10 +658,9 @@ set_tool_paths() {
     ideviceinfo="$dir/ideviceinfo"
     ideviceinstaller+="$dir/ideviceinstaller"
     idevicerestore+="$dir/idevicerestore"
-    ipwnder+="$dir/pwnedDFU"
     irecovery+="$dir/irecovery"
     jq="$dir/jq"
-    primepwn+="$dir/primepwn"
+    pwnagetool+="$dir/pwnagetool"
     sshfs="$(command -v sshfs)"
 
     local ssh_v="$($ssh2 -V 2>&1)"
@@ -2431,7 +2425,6 @@ device_enter_mode() {
         "pwnDFU" )
             local irec_pwned
             local tool_pwned
-            local tool
             local device_proc=$device_proc
             case $device_type in
                 AppleTV2,1 ) device_proc=4;;
@@ -2458,9 +2451,6 @@ device_enter_mode() {
                 case $device_proc in
                     [56] ) device_send_unpacked_ibss;;
                     [789] | 1[01] )
-                        if [[ $device_proc == 7 && $device_pwnd == "checkm8" ]]; then
-                            warn "Device is not pwned with ipwnder or updated gaster. Restoring/ramdisk booting will fail."
-                        fi
                         log "gaster reset"
                         $gaster reset
                     ;;
@@ -2528,65 +2518,15 @@ device_enter_mode() {
 
             device_enter_mode DFU
 
-            tool="gaster"
-            if [[ $device_proc == 4 ]]; then
-                tool="primepwn"
-                if [[ $platform == "macos" && $device_type != "iPod2,1" ]]; then
-                    tool="ipwnder_lite"
-                fi
-            elif [[ $device_proc == 6 ]]; then
-                tool="litera1n"
-                if [[ $device_type == "AppleTV3,2" ]]; then
-                    tool="ipwnder"
-                elif [[ $platform == "macos" ]]; then
-                    tool="ipwnder32"
-                    if [[ $platform_arch == "arm64" ]]; then
-                        tool="ipwnder_lite"
-                    fi
-                elif [[ $device_type == "iPhone5,"* ]]; then
-                    tool="a6meowing"
-                fi
-            elif [[ $device_proc == 7 && $platform == "macos" && $platform_arch == "arm64" ]]; then
-                tool="ipwnder_lite"
-            fi
-
             if [[ $platform == "linux" ]]; then
                 log "CPU: $platform_cpu"
                 print "* Include this in your log/screenshot for pwning assistance if needed."
             fi
 
-            log "Placing device to pwnDFU mode using $tool"
+            log "Placing device to pwnDFU mode using pwnagetool"
             print "* If pwning fails and gets stuck, you can press Ctrl+C to cancel, then re-enter DFU and retry."
-            if [[ $tool == "gaster" ]]; then
-                $gaster pwn
-                tool_pwned=$?
-                log "gaster reset"
-                $gaster reset
-            elif [[ $tool == "a6meowing" ]]; then
-                $a6meowing
-                tool_pwned=$?
-            elif [[ $tool == "litera1n" ]]; then
-                kuroutadori_litera1n -p
-                tool_pwned=$?
-            elif [[ $tool == "ipwnder32" ]]; then
-                "$dir/x86_64/ipwnder32" -p --noibss
-                tool_pwned=$?
-            elif [[ $tool == "ipwnder_lite" ]]; then
-                mkdir -p image3 ../saved/image3
-                cp ../saved/image3/* image3/ 2>/dev/null
-                "$dir/ipwnder" -pv
-                tool_pwned=$?
-                cp image3/* ../saved/image3/ 2>/dev/null
-                log "gaster reset"
-                $gaster reset
-            elif [[ $tool == "primepwn" ]]; then
-                $primepwn
-                tool_pwned=$?
-            elif [[ $tool == "ipwnder" ]]; then
-                $ipwnder -p
-                tool_pwned=$?
-            fi
-            sleep 1
+            $pwnagetool -p
+            tool_pwned=$?
 
             log "Checking for device"
             local idi_output="$($irecovery -q)"
@@ -2648,9 +2588,9 @@ device_send_unpacked_ibss() {
     patch_ibss
     if [[ $device_pwnd == *"wnder" ]]; then
         log "Sending packed iBSS..."
-        $primepwn pwnediBSS.dfu
+        $pwnagetool -l pwnediBSS.dfu
         tool_pwned=$?
-    elif [[ $device_proc == 6 ]]; then
+    elif [[ $device_proc == 6 && $device_pwnd == "meowing" ]]; then
         log "gaster reset"
         $gaster reset
         sleep 1
@@ -2659,7 +2599,7 @@ device_send_unpacked_ibss() {
         tool_pwned=$?
     else
         log "Sending unpacked iBSS..."
-        $primepwn pwnediBSS
+        $pwnagetool -l pwnediBSS
         tool_pwned=$?
     fi
     rm -f pwnediBSS

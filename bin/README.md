@@ -51,7 +51,7 @@ These binaries use the same source on Linux and macOS.
 | plistutil            | https://github.com/LukeZGD/idevicerestore |
 | powdersn0w           | https://github.com/LukeZGD/powdersn0w_pub |
 | primepwn             | https://github.com/LukeZGD/primepwn |
-| pwnedDFU               | https://github.com/LukeZGD/iPwnder32 |
+| pwnagetool             | https://github.com/justtestingafewthings/pwnagetool |
 | pzb                  | https://github.com/LukeZGD/partialzipbrowser |
 | reimagine            | https://github.com/justtestingafewthings/reimagine |
 | restoredpatcher     | https://gist.github.com/LukeZGD/d7c529aa5ef6e665cfbba5053ea7dc5b |
@@ -66,7 +66,6 @@ These binaries use the same source on Linux and macOS.
 
 | Binary            | Source |
 | ----------------- | ------- |
-| a6meowing         | https://github.com/LukeZGD/a6meowing |
 | bspatch           | https://github.com/LukeZGD/bsdiff |
 | PlistBuddy           | https://github.com/LukeZGD/xcbuild |
 | PlistSet           | https://github.com/LukeZGD/PlistSet |
@@ -79,6 +78,5 @@ These binaries use the same source on Linux and macOS.
 | Binary            | Source | Notes |
 | ----------------- | ------- | ----- |
 | ipwnder           | https://github.com/LukeZGD/ipwnder_lite/tree/macos | macOS branch |
-| ipwnder32         | https://github.com/dora2ios/iPwnder32 | x86_64 only |
 | usbmuxd           | https://gist.github.com/LukeZGD/04af2e7b44152ef62054a62e1121e1b9 |
 | zenity            | https://github.com/ncruces/zenity | x86_64: v0.4.1 for El Capitan; other binary is universal |

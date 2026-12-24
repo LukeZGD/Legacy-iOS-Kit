@@ -154,12 +154,8 @@
     - [iPad 2 cellular DRA v6 ramdisk is from tuanemss](https://github.com/tuanemss/De-Rebus-Antiquis-v666/tree/main/payloadGenerator/targets/iPad2%2C2/10B329)
 - [De-Rebus-Antiquis-v6](https://github.com/synackuk/De-Rebus-Antiquis-v6) - [synackuk](https://github.com/synackuk) and [Pingzi610](https://github.com/Pingzi610/De-Rebus-Antiquis-v6)
 - [ipwndfu](https://github.com/LukeZGD/ipwndfu) - axi0mX; LukeZGD fork
-- [iPwnder32](https://github.com/dora2ios/iPwnder32) - dora2ios
-- [ipwnder_lite](https://github.com/LukeZGD/ipwnder_lite/tree/old) - dora2ios; LukeZGD fork
-- [iPwnder32](https://github.com/LukeZGD/iPwnder32) libusb - dora2ios; LukeZGD fork (only used for AppleTV3,2)
-- [gaster](https://github.com/LukeZGD/gaster) - 0x7ff; LukeZGD fork
-- [primepwn](https://github.com/LukeZGD/primepwn)
-- [a6meowing](https://github.com/kok3shidoll/a6meowing) - dora/kok3shidoll; [LukeZGD fork](https://github.com/LukeZGD/a6meowing) with changes from [retr0id](https://github.com/DavidBuchanan314/a6meowing) for Linux support
+- [pwnagetool](https://github.com/justtestingafewthings/pwnagetool) - testingthings
+- [hacktivated](https://github.com/justtestingafewthings/hacktivated) - testingthings
 - [daibutsuCFW](https://github.com/LukeZGD/daibutsuCFW) - dora2ios; LukeZGD fork
 - [libimobiledevice](https://github.com/LukeZGD/libimobiledevice) - libimobiledevice
 - [libirecovery](https://github.com/LukeZGD/libirecovery) - libimobiledevice; LukeZGD fork with changes from [testingthings](https://github.com/justtestingafewthings/libirecovery)
