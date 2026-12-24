@@ -2,6 +2,7 @@
 
 ipsw_openssh=1 # OpenSSH will be added to jailbreak/custom IPSW if set to 1.
 device_bootargs_default="pio-error=0"
+device_bootargs_csbypass="amfi=0xff cs_enforcement_disable=1"
 device_disable_sudoloop=1
 jelbrek="../resources/jailbreak"
 sundance="../saved/SundanceInH2A"
@@ -3779,9 +3780,6 @@ ipsw_prepare_jailbreak() {
             [432]* ) :;;
             * ) JBFiles+=("$jelbrek/LukeZGD.tar");;
         esac
-        if [[ $device_type == "iPhone3,3" && $target_vers_maj == 4 ]]; then
-            JBFiles+=("$jelbrek/bspqmishim.tar")
-        fi
         cp $jelbrek/freeze.tar.gz .
         gzip -d freeze.tar.gz
     fi
@@ -4028,6 +4026,9 @@ ipsw_prepare_config() {
         bootargs_enabled="true"
         bootargs+=" $device_bootargs"
     fi
+    if [[ $ipsw_prepare_usepowder == 1 && $1 != "true" ]]; then
+        bootargs_enabled="false" # patch_iboot adds them to the installed iboot instead
+    fi
     log "Preparing config file"
     echo "<plist>
 <dict>
@@ -4216,14 +4217,22 @@ ipsw_prepare_bundle() {
         cp $FirmwareBundle2/* $FirmwareBundle
         echo "<key>RamdiskPatches</key><dict/>" >> $NewPlist
     fi
+    echo "<key>FilesystemPatches</key><dict>" >> $NewPlist # ipsw segfaults if this is missing lol
     if [[ $ipsw_hacktivate == 1 && $hacktivate_dap != 1 ]]; then
-        echo "<key>FilesystemPatches</key><dict>" >> $NewPlist
         echo "<key>Hacktivation</key><array><dict>" >> $NewPlist
         echo "<key>Action</key><string>Patch</string><key>File</key><string>usr/libexec/lockdownd</string>" >> $NewPlist
-        echo "<key>Patch</key><string>lockdownd.patch</string></dict></array></dict>" >> $NewPlist
-    else
-        echo "<key>FilesystemPatches</key><dict/>" >> $NewPlist # ipsw segfaults if this is missing lol
+        echo "<key>Patch</key><string>lockdownd.patch</string></dict></array>" >> $NewPlist
     fi
+    if [[ $device_type == "iPhone3,3" && $vers == "4.2"* && $device_target_other != 1 ]]; then
+        # fix activation with the ios 7 baseband: https://github.com/tuanemss/BSPQMIShim
+        local commcenter="8E401"
+        [[ $build == "8E200" || $build == "8E303" ]] && commcenter="8E200"
+        cp ../resources/patch/CommCenter.n92.$commcenter.patch $FirmwareBundle/CommCenter.patch
+        echo "<key>CommCenter</key><array><dict><key>Action</key><string>Patch</string>" >> $NewPlist
+        echo "<key>File</key><string>System/Library/Frameworks/CoreTelephony.framework/Support/CommCenter</string>" >> $NewPlist
+        echo "<key>Patch</key><string>CommCenter.patch</string></dict></array>" >> $NewPlist
+    fi
+    echo "</dict>" >> $NewPlist
 
     if [[ $1 == "base" ]]; then
         echo "<key>Firmware</key><dict/>" >> $NewPlist
@@ -4489,6 +4498,9 @@ ipsw_prepare_32bit() {
             [432]* ) :;;
             * ) JBFiles+=("$jelbrek/LukeZGD.tar");;
         esac
+        if [[ $device_type == "iPhone3,3" && $device_target_vers == "4.2"* && $device_target_other == 1 ]]; then
+            JBFiles+=("$jelbrek/bspqmishim.tar")
+        fi
         cp $jelbrek/freeze.tar.gz .
         gzip -d freeze.tar.gz
     fi
@@ -4794,7 +4806,8 @@ patch_iboot() {
     fi
     local rsa="--rsa"
     log "Patch iBoot: $*"
-    if [[ $1 == "--retag" ]]; then
+    if [[ $1 == "--retag" || $1 == "--debug" ]]; then
+        # already patched by powdersn0w
         iboot_name="${iboot_name/iBoot/iBoot2}"
         rsa=
         file_extract_from_archive temp.ipsw $all_flash/$iboot_name
@@ -4812,7 +4825,7 @@ patch_iboot() {
         [[ -s iBoot.nand ]] && mv iBoot.nand iBoot.pwned
     fi
     "$dir/reimagine" iBoot.pwned iBoot -t iBoot.orig
-    if [[ $device_type == "iPad1,1" || $device_type == "iPhone5,"* ]]; then
+    if [[ $device_type == "iPad1,1" || $device_type == "iPhone5,"* ]] && [[ $ipsw_powder_5c70 != 1 ]]; then
         # ibec
         echo "0000010: 6365" | xxd -r - iBoot
         echo "0000020: 6365" | xxd -r - iBoot
@@ -4937,7 +4950,8 @@ ipsw_prepare_ios4single() {
         bootargs="pio-error=0 -v"
     fi
     [[ -n $device_bootargs ]] && bootargs+=" $device_bootargs"
-    ExtraArr+=("-b" "$bootargs")
+    bootargs+=" $device_bootargs_csbypass"
+    ExtraArr+=("--debug" "-b" "$bootargs")
     patch_iboot "${ExtraArr[@]}"
     if [[ $device_type == "iPad1,1" ]]; then
         cp iBoot iBEC
@@ -5996,7 +6010,8 @@ ipsw_prepare_ios4powder() {
         bootargs="pio-error=0 -v"
     fi
     [[ -n $device_bootargs ]] && bootargs+=" $device_bootargs"
-    ExtraArr+=("-b" "$bootargs")
+    bootargs+=" $device_bootargs_csbypass"
+    ExtraArr+=("--debug" "-b" "$bootargs")
     patch_iboot "${ExtraArr[@]}"
 
     tar -rvf src/bin.tar iBoot
@@ -6107,19 +6122,17 @@ ipsw_prepare_powder() {
     if [[ $device_type == "iPhone5,3" || $device_type == "iPhone5,4" ]] && [[ $device_base_vers == "7.0"* ]]; then
         ipsw_powder_5c70=1
     fi
+    [[ -n $device_bootargs ]] && bootargs+=" $device_bootargs"
+    bootargs+=" $device_bootargs_csbypass"
+    ExtraArr+=("--debug" "-b" "$bootargs")
     if [[ $device_type == "iPhone5,"* && $ipsw_powder_5c70 != 1 ]]; then
         # do this stuff because these use ramdiskH (jump to /boot/iBEC) instead of ramdiskI (jump ibot to ibob)
         ipsw_powder_ramdiskH=1
-        if [[ $ipsw_jailbreak == 1 && $target_vers_maj != 7 ]]; then
-            bootargs+=" cs_enforcement_disable=1 amfi_get_out_of_my_way=1 amfi=0xff"
-        fi
-        ExtraArr+=("-b" "$bootargs")
         patch_iboot "${ExtraArr[@]}"
         tar -cvf iBoot.tar iBoot
         ExtraArgs+=" iBoot.tar"
     elif [[ $device_type == "iPad1,1" ]]; then
         # ipad 1 ramdiskH jumps to /iBEC instead
-        ExtraArr+=("-b" "$bootargs")
         patch_iboot "${ExtraArr[@]}"
         mv iBoot iBEC
         tar -cvf iBoot.tar iBEC
@@ -6162,15 +6175,21 @@ ipsw_prepare_powder() {
     fi
 
     if [[ $device_type != "iPhone5,"* && $device_type != "iPad1,1" ]] || [[ $ipsw_powder_5c70 == 1 ]]; then
+        ExtraArr=()
         case $device_target_vers in
             [789]* ) :;;
-            * )
-                patch_iboot --retag logo logb --retag recm recb
-                mkdir -p $all_flash
-                mv iBoot*.img3 $all_flash
-                zip -r0 temp.ipsw $all_flash/iBoot*.img3
-            ;;
+            * ) ExtraArr+=("--retag" "logo" "logb" "--retag" "recm" "recb");;
         esac
+        case $ipsw_jailbreak$device_target_vers in
+            1[689]* ) :;; # powdersn0w already added debug and boot-args
+            * ) ExtraArr+=("--debug" "-b" "$bootargs");;
+        esac
+        if [[ -n ${ExtraArr[*]} ]]; then
+            patch_iboot "${ExtraArr[@]}"
+            mkdir -p $all_flash
+            mv iBoot*.img3 $all_flash
+            zip -r0 temp.ipsw $all_flash/iBoot*.img3
+        fi
     fi
     ipsw_prepare_later_nand
     ipsw_prepare_battery_images
@@ -12851,6 +12870,9 @@ device_justboot() {
     fi
     if [[ -z $device_bootargs ]]; then
         device_bootargs="pio-error=0 -v"
+    fi
+    if [[ $device_type == "iPhone3,3" && $device_rd_build == "8E"* && $device_bootargs != *"$device_bootargs_csbypass"* ]]; then
+        device_bootargs+=" $device_bootargs_csbypass" # for the patched CommCenter
     fi
     if [[ $main_argmode == "device_justboot" ]]; then
         cat "$device_rd_build" > "../saved/$device_type/justboot_${device_ecid}"
