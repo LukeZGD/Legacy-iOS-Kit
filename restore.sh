@@ -6110,9 +6110,6 @@ ipsw_prepare_powder() {
     if [[ $device_type == "iPhone5,"* && $ipsw_powder_5c70 != 1 ]]; then
         # do this stuff because these use ramdiskH (jump to /boot/iBEC) instead of ramdiskI (jump ibot to ibob)
         ipsw_powder_ramdiskH=1
-        if [[ $target_vers_maj == 9 ]]; then
-            ExtraArr[0]+="9"
-        fi
         if [[ $ipsw_jailbreak == 1 && $target_vers_maj != 7 ]]; then
             bootargs+=" cs_enforcement_disable=1 amfi_get_out_of_my_way=1 amfi=0xff"
         fi
