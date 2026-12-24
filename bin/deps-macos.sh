@@ -44,7 +44,7 @@ unzip powdersn0w_macos.zip
 mv bin/powdersn0w bin/ticket bin/validate macos/
 rm -rf bin *.zip
 
-curl -LO https://github.com/1Conan/tsschecker/releases/download/438/tsschecker-macOS-Build_438-RELEASE.tar.xz
-tar -xvf tsschecker-macOS-Build_438-RELEASE.tar.xz
+curl -LO https://github.com/1Conan/tsschecker/releases/download/440/tsschecker-macOS-Build_440-RELEASE.tar.xz
+tar -xvf tsschecker-macOS-Build_440-RELEASE.tar.xz
 mv tsschecker macos/
 rm *.xz

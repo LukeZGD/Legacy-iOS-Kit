@@ -58,7 +58,7 @@ These binaries use the same source on Linux and macOS.
 | sshpass              | https://github.com/LukeZGD/sshpass |
 | ticket               | https://github.com/LukeZGD/powdersn0w_pub |
 | trustcache          | https://github.com/LukeZGD/trustcache |
-| tsschecker           | https://github.com/1Conan/tsschecker/releases/tag/438 |
+| tsschecker           | https://github.com/1Conan/tsschecker/releases/tag/440 |
 | validate             | https://github.com/LukeZGD/powdersn0w_pub |
 
 ### Linux

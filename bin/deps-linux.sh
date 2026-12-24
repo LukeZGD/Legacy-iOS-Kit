@@ -194,8 +194,8 @@ unzip sshpass_linux-x86_64.zip
 mv sshpass linux/x86_64/
 rm -rf *.zip
 
-curl -LO https://github.com/1Conan/tsschecker/releases/download/438/tsschecker_linux_aarch64
-curl -LO https://github.com/1Conan/tsschecker/releases/download/438/tsschecker_linux_x86_64
+curl -LO https://github.com/1Conan/tsschecker/releases/download/440/tsschecker_linux_aarch64
+curl -LO https://github.com/1Conan/tsschecker/releases/download/440/tsschecker_linux_x86_64
 mv tsschecker_linux_aarch64 linux/aarch64/tsschecker
 mv tsschecker_linux_x86_64 linux/x86_64/tsschecker
 
