@@ -1180,6 +1180,9 @@ device_get_name() {
 
 device_get_paired_info() {
     local idi_output="$($ideviceinfo)"
+    device_model="$(echo "$idi_output" | awk '/^HardwareModel/ {print $2}')"
+    device_model="$(echo $device_model | tr '[:upper:]' '[:lower:]')"
+    device_model="${device_model%ap}" # remove "ap" from the end
     device_serial="$(echo "$idi_output" | awk '/^SerialNumber/ {print $2}' | cut -c 3- | cut -c -3)"
     device_unactivated=$(echo "$idi_output" | awk '/^ActivationState/ {print $2}' | grep -c "Unactivated")
     device_imei=$(echo "$idi_output" | awk '/^InternationalMobileEquipmentIdentity/ {print $2}')
@@ -1399,9 +1402,9 @@ device_get_info() {
             elif [[ -z $device_type ]]; then
                 [[ -z $idi_output2 ]] && idi_output2="$($ideviceinfo)"
                 device_type=$(echo "$idi_output" | awk '/^ProductType/ {print $2}')
-                [[ -z $device_vers ]] && device_type=$(echo "$idi_output2" | awk '/^ProductType/ {print $2}')
+                [[ -z $device_type ]] && device_type=$(echo "$idi_output2" | awk '/^ProductType/ {print $2}')
             fi
-            if [[ $main_argmode != "device_enter_ramdisk"* ]]; then
+            if [[ $main_argmode != "device_enter_ramdisk_menu" ]]; then
                 [[ -z $idi_output2 ]] && idi_output2="$($ideviceinfo)"
                 device_ecid=$(echo "$idi_output" | awk '/^UniqueChipID/ {print $2}')
                 device_model=$(echo "$idi_output" | awk '/^HardwareModel/ {print $2}')
@@ -1665,6 +1668,12 @@ device_get_info() {
         iPod7,1 ) device_model="n102";;
         iPod9,1 ) device_model="n112";;
     esac
+
+    if [[ $device_mode == "Normal" && -z $device_model ]] &&
+       [[ $device_type == "iPhone8,"* || $device_type == "iPad6,1"* ]]; then
+        device_pair
+        device_get_paired_info
+    fi
 
     device_fw_dir="../saved/firmware/$device_type"
     mkdir -p $device_fw_dir 2>/dev/null
