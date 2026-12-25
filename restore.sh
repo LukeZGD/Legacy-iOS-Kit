@@ -1408,6 +1408,7 @@ device_get_info() {
                 [[ -z $idi_output2 ]] && idi_output2="$($ideviceinfo)"
                 device_ecid=$(echo "$idi_output" | awk '/^UniqueChipID/ {print $2}')
                 device_model=$(echo "$idi_output" | awk '/^HardwareModel/ {print $2}')
+                [[ -z $device_model ]] && device_model=$(echo "$idi_output2" | awk '/^HardwareModel/ {print $2}')
                 device_vers=$(echo "$idi_output" | awk '/^ProductVersion/ {print $2}')
                 [[ -z $device_vers ]] && device_vers=$(echo "$idi_output2" | awk '/^ProductVersion/ {print $2}')
                 device_vers_maj=$(echo "$device_vers" | cut -d. -f1)
