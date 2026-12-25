@@ -15,6 +15,7 @@ These binaries use the same source on Linux and macOS.
 | asr64_patcher       | https://github.com/LukeZGD/asr64_patcher |
 | darkhttpd            | https://github.com/LukeZGD/darkhttpd |
 | dmg                  | https://github.com/LukeZGD/daibutsuCFW |
+| dtpatcher | https://gist.github.com/pwnerblu/a2018a502c5cc3ada96f58122ef8aae4/ |
 | futurerestore        | https://github.com/LukeZGD/futurerestore (main) |
 | gaster               | https://github.com/LukeZGD/gaster |
 | hacktivated          | https://github.com/justtestingafewthings/hacktivated |

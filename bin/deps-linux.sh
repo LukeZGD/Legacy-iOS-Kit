@@ -217,12 +217,26 @@ mv iBootPatch linux/aarch64/
 gcc patch.c -o iBootPatch
 mv iBootPatch linux/x86_64/
 
+curl -LO https://gist.githubusercontent.com/pwnerblu/a2018a502c5cc3ada96f58122ef8aae4/raw/424ecb07f51b2aabfc8c5c1d5a16d5499dac9760/dtpatcher.c
+aarch64-linux-gnu-gcc dtpatcher.c -o dtpatcher
+mv dtpatcher linux/aarch64/
+gcc dtpatcher.c -o dtpatcher
+mv dtpatcher linux/x86_64/
+
 curl -LO https://github.com/justtestingafewthings/Kernel64Patcher/releases/download/latest/Kernel64Patcher_linux-aarch64.zip
 curl -LO https://github.com/justtestingafewthings/Kernel64Patcher/releases/download/latest/Kernel64Patcher_linux-x86_64.zip
 unzip Kernel64Patcher_linux-aarch64.zip
 mv bin/Kernel64Patcher linux/aarch64/
 unzip Kernel64Patcher_linux-x86_64.zip
 mv bin/Kernel64Patcher linux/x86_64/
+rm -rf bin *.zip
+
+curl -LO https://github.com/LukeZGD/Kernel64Patcher/releases/download/latest/Kernel64Patcher_linux-aarch64.zip
+curl -LO https://github.com/LukeZGD/Kernel64Patcher/releases/download/latest/Kernel64Patcher_linux-x86_64.zip
+unzip Kernel64Patcher_linux-aarch64.zip
+mv Kernel64Patcher linux/aarch64/Kernel64Patcher2
+unzip Kernel64Patcher_linux-x86_64.zip
+mv Kernel64Patcher linux/x86_64/Kernel64Patcher2
 rm -rf bin *.zip
 
 mkdir -p linux/arm64/
