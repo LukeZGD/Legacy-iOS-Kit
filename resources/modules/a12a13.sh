@@ -358,27 +358,29 @@ device_a12a13_ipsw_tethered() {
     $tool ramdisk.raw chmod 755 usr/sbin/asr
 
     if (( target_vers_maj >= 14 )); then
+        local libimg4="libimg4"
         log "libimg4 patch"
         $tool ramdisk.raw extract usr/lib/libimg4.dylib libimg4.dylib
         if (( target_vers_maj > 17 )) || (( target_vers_maj == 17 && target_vers_min >= 4 )); then
             "$dir/Kernel64Patcher2" libimg4.dylib libimg4.patch -li
+            libimg4="libimage4"
         else
             "$dir/libimg4_patcher" libimg4.dylib libimg4.patch
         fi
         "$dir/ldid" -Sents.plist libimg4.patch
-        $tool ramdisk.raw rm usr/lib/libimg4.dylib
-        $tool ramdisk.raw add libimg4.patch usr/lib/libimg4.dylib
-        $tool ramdisk.raw chmod 755 usr/lib/libimg4.dylib
+        $tool ramdisk.raw rm usr/lib/$libimg4.dylib
+        $tool ramdisk.raw add libimg4.patch usr/lib/$libimg4.dylib
+        $tool ramdisk.raw chmod 755 usr/lib/$libimg4.dylib
     fi
 
     local ramdisk_download_name ramdisk_url
-    if (( target_vers_maj == 17 && target_vers_min >= 4 )); then
+    if (( target_vers_maj == 17 && target_vers_min >= 4 )); then # iOS 17.4-17.7
         ramdisk_download_name="096-18092-354.dmg"
         ramdisk_url="https://updates.cdn-apple.com/2024WinterFCS/fullrestores/052-61449/211A56A4-2B9B-4054-A190-73227405F1C7/iPad_64bit_TouchID_ASTC_17.4_21E219_Restore.ipsw"
-    elif (( target_vers_maj == 17 && target_vers_min >= 1 )); then
+    elif (( target_vers_maj == 17 && target_vers_min >= 1 )); then # iOS 17.1-17.3.x
         ramdisk_download_name="097-22998-092.dmg"
         ramdisk_url="https://updates.cdn-apple.com/2023FallFCS/fullrestores/042-07636/DBDB5860-91CF-4757-B7BD-6402D4445AF2/iPad_64bit_TouchID_ASTC_17.1_21B74_Restore.ipsw"
-    elif [[ $target_vers_maj == 17 ]]; then
+    elif [[ $target_vers_maj == 17 ]]; then # iOS 17.0.x
         ramdisk_download_name="097-83622-002.dmg"
         ramdisk_url="https://updates.cdn-apple.com/2023FallFCS/fullrestores/042-49474/5DF24914-F32D-4940-830F-3D8C8860A75B/iPad_64bit_TouchID_ASTC_17.0_21A329_Restore.ipsw"
     elif [[ $target_vers_maj == 16 ]]; then
