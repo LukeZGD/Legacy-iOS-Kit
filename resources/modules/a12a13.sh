@@ -190,7 +190,7 @@ a12a13_values_init() {
 }
 
 device_a12a13_ipsw_tethered() {
-    ipsw_custom="../${ipsw_prefix}_${device_target_vers}_${device_target_build}_CustomT"
+    ipsw_custom="../${device_type}_${device_target_vers}_${device_target_build}_CustomT"
     boot_folder="../saved/${device_type}/boot_${device_target_vers}_${device_target_build}"
 
     if [[ -s "$ipsw_custom.ipsw" ]]; then
