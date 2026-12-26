@@ -42,7 +42,7 @@ These binaries use the same source on Linux and macOS.
 | ipsw                 | https://github.com/LukeZGD/daibutsuCFW |
 | ipx_restored_patcher | https://gist.github.com/LukeZGD/244d7dc3f07ec98a4505e4084c5dbf6b |
 | irecovery            | https://github.com/LukeZGD/idevicerestore |
-| irecoverycheck          | https://github.com/LukeZGD/irecoverycheck |
+| irecoverycheck          | https://github.com/LukeZGD/primepwn/tree/irecoverycheck |
 | jq                   | https://jqlang.org |
 | kairos               | https://github.com/justtestingafewthings/kairos |
 | Kernel64Patcher     | https://github.com/justtestingafewthings/Kernel64Patcher |

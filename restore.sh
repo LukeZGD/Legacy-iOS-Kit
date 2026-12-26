@@ -1486,6 +1486,7 @@ device_select_target() {
     local c_type c_mode c_ecid c_udid c_model
     local idx=0
 
+    log "Checking for devices..."
     while IFS= read -r candidate; do
         [[ -n $candidate ]] && candidates+=("$candidate")
     done < <(device_get_candidates)
@@ -1502,10 +1503,12 @@ device_select_target() {
         input "Select a device:"
         select_option "${labels[@]}"
         idx=$?
+        device_multiple=1
     fi
 
     IFS='|' read -r c_type c_mode c_ecid c_udid c_model <<< "${candidates[$idx]}"
     log "Selected device: ${labels[$idx]}"
+    device_type="$c_type"
     device_ecid="$c_ecid"
     device_udid="$c_udid"
     device_selected_mode="$c_mode"
@@ -1727,13 +1730,16 @@ device_get_info() {
         error "No device found! Please connect the iOS device to proceed." "$error_msg"
     fi
 
+    if [[ $device_multiple == 1 ]] && [[ $device_type == iPhone1,* || $device_type == iPod1,1 ]]; then
+        warn "Unplug all other iOS devices before continuing."
+        print "* S5L8900 devices cannot be reliably pinned by ECID, so only the target device should remain connected."
+        pause
+    fi
+
     log "Getting device info..."
     case $device_mode in
         "WTF" | "DFU" | "Recovery" )
             if [[ $device_selected_wtf == 1 ]]; then
-                warn "The selected WTF mode device cannot be pinned by ECID."
-                print "* Unplug all other iOS devices now, otherwise commands may be sent to another device."
-                pause
                 device_entry_s5l8900
             else
                 if [[ -n $device_argmode ]]; then
@@ -13100,6 +13106,13 @@ device_enter_ramdisk() {
         fi
     else # a4 and older do not support setting sshrd version
         device_rd_build=
+    fi
+
+    if [[ $device_multiple == 1 ]]; then
+        warn "Unplug all other iOS devices before continuing."
+        print "* Devices in SSH ramdisk mode cannot be pinned by UDID, so only the target device should remain connected."
+        pause
+        device_udid= # clear the udid value
     fi
 
     if [[ $1 == "menu" ]]; then
