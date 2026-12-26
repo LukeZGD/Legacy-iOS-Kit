@@ -1730,7 +1730,8 @@ device_get_info() {
         error "No device found! Please connect the iOS device to proceed." "$error_msg"
     fi
 
-    if [[ $device_multiple == 1 ]] && [[ $device_type == iPhone1,* || $device_type == iPod1,1 ]]; then
+    if [[ $device_selected_wtf == 1 ]] ||
+       { [[ $device_multiple == 1 ]] && [[ $device_type == iPhone1,* || $device_type == iPod1,1 ]] }; then
         warn "Unplug all other iOS devices before continuing."
         print "* S5L8900 devices cannot be reliably pinned by ECID, so only the target device should remain connected."
         pause
@@ -9220,7 +9221,7 @@ menu_print_info() {
     fi
     echo
     if [[ $device_argmode == "entry" ]]; then
-        warn "Device type and/or ECID/UDID manually specified"
+        warn "Some device information manually specified by user."
     fi
     print "* Device: $device_name (${device_type} - ${device_model}ap) in $device_mode mode"
     device_manufacturing
