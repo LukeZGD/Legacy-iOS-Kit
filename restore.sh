@@ -1206,6 +1206,91 @@ device_get_connected_udids() {
     done
 }
 
+device_get_normal_candidates() {
+    local udid info type ecid model
+    if [[ -x "$dir/idevice_id" ]]; then
+        while IFS= read -r udid; do
+            [[ -n $udid ]] || continue
+            info="$($ideviceinfo --udid "$udid" -s 2>/dev/null)"
+            [[ -z $info ]] && info="$($ideviceinfo --udid "$udid" 2>/dev/null)"
+            [[ -n $info ]] || continue
+            type="$(echo "$info" | awk '/^ProductType/ {print $2; exit}')"
+            ecid="$(echo "$info" | awk '/^UniqueChipID/ {print $2; exit}')"
+            model="$(echo "$info" | awk '/^HardwareModel/ {print $2; exit}')"
+            echo "${type:-Unknown}|Normal|$ecid|$udid|$model"
+        done < <(device_get_connected_udids)
+    else
+        info="$($ideviceinfo -s 2>/dev/null)"
+        [[ -z $info ]] && info="$($ideviceinfo 2>/dev/null)"
+        if [[ -n $info ]]; then
+            udid="$(echo "$info" | awk '/^UniqueDeviceID/ {print $2; exit}')"
+            if [[ -n $udid ]]; then
+                type="$(echo "$info" | awk '/^ProductType/ {print $2; exit}')"
+                ecid="$(echo "$info" | awk '/^UniqueChipID/ {print $2; exit}')"
+                model="$(echo "$info" | awk '/^HardwareModel/ {print $2; exit}')"
+                echo "${type:-Unknown}|Normal|$ecid|$udid|$model"
+            fi
+        fi
+    fi
+}
+
+device_get_recovery_candidates() {
+    local type mode ecid model display_name mode_lower
+    [[ -x "$dir/idevicecheck" ]] || return 0
+    while IFS='|' read -r type mode ecid model display_name; do
+        [[ -n $ecid ]] || continue
+        mode_lower="$(echo "$mode" | tr '[:upper:]' '[:lower:]')"
+        case $mode_lower in
+            normal   ) mode="Normal";;
+            recovery ) mode="Recovery";;
+            dfu      ) mode="DFU";;
+            wtf      ) mode="WTF";;
+            restore  ) mode="Restore";;
+            ""       ) mode="Unknown";;
+        esac
+        [[ -z $type ]] && type="$model"
+        [[ -z $type ]] && type="$display_name"
+        [[ -z $type ]] && type="Unknown"
+        echo "${type}|${mode}|${ecid}||${model}"
+    done < <("$dir/idevicecheck" 2>/dev/null | $jq -r '.[]? | select((.status // "connected") == "connected") | [(.product_type // ""), (.mode // ""), ((.ecid // "") | tostring), (.hardware_model // ""), (.display_name // "")] | join("|")' 2>/dev/null)
+}
+
+device_get_candidates() {
+    device_get_normal_candidates
+    device_get_recovery_candidates
+}
+
+device_select_target() {
+    local candidates=()
+    local labels=()
+    local candidate
+    local c_type c_mode c_ecid c_udid c_model
+    local idx=0
+
+    while IFS= read -r candidate; do
+        [[ -n $candidate ]] && candidates+=("$candidate")
+    done < <(device_get_candidates)
+    (( ${#candidates[@]} == 0 )) && return
+
+    for candidate in "${candidates[@]}"; do
+        IFS='|' read -r c_type c_mode c_ecid c_udid c_model <<< "$candidate"
+        labels+=("$c_type | $c_mode | $c_ecid")
+    done
+
+    if (( ${#candidates[@]} > 1 )); then
+        log "Multiple devices detected."
+        print "* Multiple devices detected. Please select the device to use."
+        input "Select a device:"
+        select_option "${labels[@]}"
+        idx=$?
+    fi
+
+    IFS='|' read -r c_type c_mode c_ecid c_udid c_model <<< "${candidates[$idx]}"
+    log "Selected device: ${labels[$idx]}"
+    device_ecid="$c_ecid"
+    device_udid="$c_udid"
+}
+
 device_get_udid_from_ecid() {
     local ecid="$1"
     local udid
@@ -1372,6 +1457,11 @@ device_get_info() {
     if [[ $device_argmode != "none" && -n $device_ecid && -z $device_udid ]]; then
         local matched_udid="$(device_get_udid_from_ecid "$device_ecid")"
         [[ -n $matched_udid ]] && device_udid="$matched_udid"
+    fi
+    if [[ $device_argmode != "none" && $device_argmode != "entry" &&
+          $main_argmode != "device_enter_ramdisk_menu" &&
+          -z $device_ecid && -z $device_udid ]]; then
+        device_select_target
     fi
     if [[ $device_argmode == "none" ]]; then
         log "No device mode is enabled."
