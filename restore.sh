@@ -2260,8 +2260,10 @@ device_dfuhelper() {
 
         # Target mode detection failed - prompt retry
         warn "Failed to detect $mode_name mode."
-        print "* If you are having issues with entering $mode_name mode, check if DFU IPSW is an option for you."
-        print "* For more details, go to: https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Restore-Downgrade"
+        if (( device_proc <= device_proc_32bit )); then
+            print "* If you are having issues with entering $mode_name mode, check if DFU IPSW is an option for you."
+            print "* For more details, go to: https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Restore-Downgrade"
+        fi
         echo
 
         select_yesno "Failed to detect $mode_name mode. Would you like to retry?" 1
@@ -9163,13 +9165,9 @@ menu_main() {
                     menu_items+=("Jailbreak Device")
                 fi
             fi
-            if {
-                (( device_proc < device_proc_unsupported )) &&
-                {
-                    [[ $device_proc != 1 && $device_type != "iPod2,1" ]] ||
-                    [[ $device_usbliter8 == 1 ]]
-                }
-            } || [[ $device_type == AppleTV[23]* ]]; then
+            if [[ $device_proc == 1 || $device_type == "iPod2,1" ]]; then
+                :
+            elif (( device_proc <= device_proc_32bit )) || [[ $device_usbliter8 == 1 || $device_type == AppleTV[23]* ]]; then
                 case $device_mode in
                     "Recovery" | "DFU" ) menu_items+=("Just Boot");;
                 esac
