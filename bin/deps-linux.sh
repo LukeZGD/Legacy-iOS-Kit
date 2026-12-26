@@ -88,11 +88,11 @@ rm -rf *.zip
 curl -LO https://github.com/LukeZGD/idevicerestore/releases/download/latest/libimobiledevice_linux-aarch64.zip
 curl -LO https://github.com/LukeZGD/idevicerestore/releases/download/latest/libimobiledevice_linux-x86_64.zip
 unzip libimobiledevice_linux-aarch64.zip
-mv bin/ideviceactivation bin/idevicebackup2 bin/idevicediagnostics bin/ideviceenterrecovery bin/ideviceinfo bin/ideviceinstaller bin/idevicepair bin/idevicerestore bin/idevicesyslog bin/inetcat bin/iproxy bin/irecovery bin/plistutil linux/aarch64/
+mv bin/idevice_id bin/ideviceactivation bin/idevicebackup2 bin/idevicediagnostics bin/ideviceenterrecovery bin/ideviceinfo bin/ideviceinstaller bin/idevicepair bin/idevicerestore bin/idevicesyslog bin/inetcat bin/iproxy bin/irecovery bin/plistutil linux/aarch64/
 mv bin/lib/* linux/aarch64/lib/
 rm -rf bin
 unzip libimobiledevice_linux-x86_64.zip
-mv bin/ideviceactivation bin/idevicebackup2 bin/idevicediagnostics bin/ideviceenterrecovery bin/ideviceinfo bin/ideviceinstaller bin/idevicepair bin/idevicerestore bin/idevicesyslog bin/inetcat bin/iproxy bin/irecovery bin/plistutil linux/x86_64/
+mv bin/idevice_id bin/ideviceactivation bin/idevicebackup2 bin/idevicediagnostics bin/ideviceenterrecovery bin/ideviceinfo bin/ideviceinstaller bin/idevicepair bin/idevicerestore bin/idevicesyslog bin/inetcat bin/iproxy bin/irecovery bin/plistutil linux/x86_64/
 mv bin/lib/* linux/x86_64/lib/
 rm -rf bin *.zip
 
@@ -167,12 +167,12 @@ unzip powdersn0w_linux-x86_64.zip
 mv bin/powdersn0w bin/ticket bin/validate linux/x86_64/
 rm -rf bin *.zip
 
-curl -LO https://github.com/LukeZGD/primepwn/releases/download/latest/primepwn_linux-aarch64.zip
-curl -LO https://github.com/LukeZGD/primepwn/releases/download/latest/primepwn_linux-x86_64.zip
-unzip primepwn_linux-aarch64.zip
-mv primepwn linux/aarch64/
-unzip primepwn_linux-x86_64.zip
-mv primepwn linux/x86_64/
+curl -LO https://github.com/LukeZGD/primepwn/releases/download/latest/irecoverycheck_linux-aarch64.zip
+curl -LO https://github.com/LukeZGD/primepwn/releases/download/latest/irecoverycheck_linux-x86_64.zip
+unzip irecoverycheck_linux-aarch64.zip
+mv irecoverycheck linux/aarch64/
+unzip irecoverycheck_linux-x86_64.zip
+mv irecoverycheck linux/x86_64/
 rm -rf *.zip
 
 curl -LO https://codeberg.org/binary-manu/static-cross-openssh/releases/download/weekly/ssh-binaries-for-aarch64.tar

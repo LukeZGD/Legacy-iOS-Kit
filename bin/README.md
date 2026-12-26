@@ -24,6 +24,7 @@ These binaries use the same source on Linux and macOS.
 | ibootim              | https://github.com/LukeZGD/ibootim |
 | ibootpatch2         | https://github.com/LukeZGD/ibootpatch2 |
 | iBootPatch        | https://gist.github.com/pwnerblu/c759c0060b5167a411b3b3adfcd07572 |
+| idevice_id          | https://github.com/LukeZGD/idevicerestore |
 | ideviceactivation    | https://github.com/LukeZGD/idevicerestore |
 | idevicebackup2       | https://github.com/LukeZGD/idevicerestore |
 | idevicediagnostics   | https://github.com/LukeZGD/idevicerestore |
@@ -41,6 +42,7 @@ These binaries use the same source on Linux and macOS.
 | ipsw                 | https://github.com/LukeZGD/daibutsuCFW |
 | ipx_restored_patcher | https://gist.github.com/LukeZGD/244d7dc3f07ec98a4505e4084c5dbf6b |
 | irecovery            | https://github.com/LukeZGD/idevicerestore |
+| irecoverycheck          | https://github.com/LukeZGD/irecoverycheck |
 | jq                   | https://jqlang.org |
 | kairos               | https://github.com/justtestingafewthings/kairos |
 | Kernel64Patcher     | https://github.com/justtestingafewthings/Kernel64Patcher |
