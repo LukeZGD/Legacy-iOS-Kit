@@ -469,7 +469,7 @@ device_a12a13_restore_tethered() {
         if [[ $platform_cpu == "AMD"* ]]; then
             print "* This may take a little longer on AMD desktop systems."
         fi
-        $pwnagetool -l $boot_folder/iBSS.patch
+        $pwnagetool $(device_ecid_eq_arg) -l $boot_folder/iBSS.patch
     fi
     device_find_mode Recovery
 
@@ -498,7 +498,7 @@ device_justboot_a12a13() {
     if [[ $platform_cpu == "AMD"* ]]; then
         print "* This may take a little longer on AMD desktop systems."
     fi
-    $pwnagetool -l ../saved/$device_type/$device_selectedboot/iBSS.boot
+    $pwnagetool $(device_ecid_eq_arg) -l ../saved/$device_type/$device_selectedboot/iBSS.boot
 }
 
 menu_justboot_a12a13() {

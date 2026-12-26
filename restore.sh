@@ -142,6 +142,7 @@ List of options:
     --skip-verify             Skip verification checks for IPSW selection
     --sshrd                   Enter SSH ramdisk mode
     --sshrd-menu              Re-enter SSH ramdisk menu (device must be in SSH ramdisk mode)
+    --udid=<udid>             Specify device UDID
 
 For 32-bit devices compatible with restores/downgrades (see README):
     --activation-records      Enable dumping/stitching activation records
@@ -1178,8 +1179,28 @@ device_get_name() {
     fi
 }
 
+device_udid_arg() {
+    if [[ -n $device_udid ]]; then
+        echo "--udid $device_udid"
+    fi
+}
+
+device_ecid_arg() {
+    if [[ -n $device_ecid ]]; then
+        echo "--ecid $device_ecid"
+    fi
+}
+
+device_idevicerestore_pin_arg() {
+    if [[ $device_mode == "Normal" && -n $device_udid ]]; then
+        echo "--udid $device_udid"
+    elif [[ -n $device_ecid ]]; then
+        echo "--ecid $device_ecid"
+    fi
+}
+
 device_get_paired_info() {
-    local idi_output="$($ideviceinfo)"
+    local idi_output="$($ideviceinfo $(device_udid_arg))"
     device_model="$(echo "$idi_output" | awk '/^HardwareModel/ {print $2}')"
     device_model="$(echo $device_model | tr '[:upper:]' '[:lower:]')"
     device_model="${device_model%ap}" # remove "ap" from the end
@@ -1274,12 +1295,12 @@ device_s5l8900xall() {
     log "Patching WTF.s5l8900xall"
     $bspatch $wtf_saved $wtf_patched $wtf_patch
     log "Sending patched WTF.s5l8900xall (Pwnage 2.0)"
-    $irecovery -f "$wtf_patched"
+    $irecovery $(device_ecid_arg) -f "$wtf_patched"
     if [[ $platform == "macos" ]]; then
         print "* If your device is unable to be detected in DFU mode, try switching to a USB-C to USB-A dongle instead of USB-C dock/hub. (for S5L8900 devices only)"
     fi
     device_find_mode DFU
-    local idi_output="$($irecovery -q)"
+    local idi_output="$($irecovery $(device_ecid_arg) -q)"
     device_srtg="$(echo "$idi_output" | awk '/^SRTG/ {print $2}')"
     log "SRTG: $device_srtg"
     if [[ $device_srtg == "iBoot-636.66.3x" ]]; then
@@ -1320,11 +1341,11 @@ device_get_info() {
                 print "* If it fails to detect devices, try to delete all \"tmp\" folders in your Legacy iOS Kit folder"
             fi
         fi
-        idi_output="$($ideviceinfo -s)"
+        idi_output="$($ideviceinfo $(device_udid_arg) -s)"
         if [[ $? == 0 ]]; then
             device_mode="Normal"
         else
-            idi_output2="$($ideviceinfo)"
+            idi_output2="$($ideviceinfo $(device_udid_arg))"
             if [[ $? == 0 ]]; then
                 device_mode="Normal"
                 idi_output="$idi_output2"
@@ -1334,7 +1355,7 @@ device_get_info() {
 
     if [[ -z $device_mode ]]; then
         log "Finding device in Recovery/DFU mode..."
-        device_mode="$($irecovery -q | awk '/^MODE:/ {print $2}')"
+        device_mode="$($irecovery $(device_ecid_arg) -q | awk '/^MODE:/ {print $2}')"
     fi
 
     if [[ $device_mode == "Recovery" && $device_pwnrec == 1 ]]; then
@@ -1361,17 +1382,17 @@ device_get_info() {
             if [[ -n $device_argmode ]]; then
                 device_entry
             else
-                idi_output="$($irecovery -q)"
+                idi_output="$($irecovery $(device_ecid_arg) -q)"
                 device_type=$(echo "$idi_output" | awk '/^PRODUCT/ {print $2}')
                 device_ecid=$(printf "%d" "$(echo "$idi_output" | awk '/^ECID/ {print $2}')") # converts hex ecid to dec
             fi
-            [[ -z $idi_output ]] && idi_output="$($irecovery -q)"
+            [[ -z $idi_output ]] && idi_output="$($irecovery $(device_ecid_arg) -q)"
             device_model=$(echo "$idi_output" | awk '/^MODEL/ {print $2}')
             if [[ $device_mode != "DFU" && $device_argmode != "entry" && $device_model == "m68ap" ]]; then
                 device_entry_s5l8900
             fi
             if [[ $device_mode == "Recovery" ]]; then
-                device_vers=$(echo "/exit" | $irecovery -s | grep -a "iBoot-" | awk '{print $3}')
+                device_vers=$(echo "/exit" | $irecovery $(device_ecid_arg) -s | grep -a "iBoot-" | awk '{print $3}')
             fi
             if [[ -z $device_vers ]]; then
                 device_vers="Unknown"
@@ -1400,12 +1421,12 @@ device_get_info() {
             if [[ -n $device_argmode ]]; then
                 device_entry
             elif [[ -z $device_type ]]; then
-                [[ -z $idi_output2 ]] && idi_output2="$($ideviceinfo)"
+                [[ -z $idi_output2 ]] && idi_output2="$($ideviceinfo $(device_udid_arg))"
                 device_type=$(echo "$idi_output" | awk '/^ProductType/ {print $2}')
                 [[ -z $device_type ]] && device_type=$(echo "$idi_output2" | awk '/^ProductType/ {print $2}')
             fi
             if [[ $main_argmode != "device_enter_ramdisk_menu" ]]; then
-                [[ -z $idi_output2 ]] && idi_output2="$($ideviceinfo)"
+                [[ -z $idi_output2 ]] && idi_output2="$($ideviceinfo $(device_udid_arg))"
                 device_ecid=$(echo "$idi_output" | awk '/^UniqueChipID/ {print $2}')
                 device_model=$(echo "$idi_output" | awk '/^HardwareModel/ {print $2}')
                 [[ -z $device_model ]] && device_model=$(echo "$idi_output2" | awk '/^HardwareModel/ {print $2}')
@@ -1972,13 +1993,13 @@ device_find_mode() {
             device_in=$(lsusb | grep -c "05ac:$usb")
         fi
         if [[ $mode == "Recovery" && $timeout == 50 ]]; then # find recovery/dfu instead of just recovery, only if timeout is 50
-            mode2="$($irecovery -q 2>/dev/null | awk '/^MODE:/ {print $2}')"
+            mode2="$($irecovery $(device_ecid_arg) -q 2>/dev/null | awk '/^MODE:/ {print $2}')"
             if [[ -n $mode2 ]]; then
                 device_in=1
                 mode="$mode2"
             fi
         elif [[ $platform != "linux" ]]; then
-            mode2="$($irecovery -q 2>/dev/null | awk '/^MODE:/ {print $2}')"
+            mode2="$($irecovery $(device_ecid_arg) -q 2>/dev/null | awk '/^MODE:/ {print $2}')"
             if [[ $mode2 == "$mode" ]]; then
                 device_in=1
             fi
@@ -2039,10 +2060,10 @@ device_iproxy() {
         port=$2
     fi
     if [[ $1 == "no-logging" && $debug_mode != 1 ]]; then
-        "$dir/iproxy" $ssh_port $port -s 127.0.0.1 >/dev/null &
+        "$dir/iproxy" $(device_udid_arg) $ssh_port $port -s 127.0.0.1 >/dev/null &
         iproxy_pid=$!
     else
-        "$dir/iproxy" $ssh_port $port -s 127.0.0.1 &
+        "$dir/iproxy" $(device_udid_arg) $ssh_port $port -s 127.0.0.1 &
         iproxy_pid=$!
     fi
     log "iproxy PID: $iproxy_pid"
@@ -2121,7 +2142,7 @@ device_dfuhelper() {
     if [[ $? != 1 ]]; then
         if [[ -z $1 && $device_mode == "Recovery" ]]; then
             log "Attempting to exit Recovery mode."
-            $irecovery -n
+            $irecovery $(device_ecid_arg) -n
         fi
         exit
     fi
@@ -2165,7 +2186,7 @@ device_dfuhelper() {
         use_legacy=0
 
         print "* Get ready..."
-        device_mode="$($irecovery -q 2>/dev/null | awk '/^MODE:/ {print $2}')"
+        device_mode="$($irecovery $(device_ecid_arg) -q 2>/dev/null | awk '/^MODE:/ {print $2}')"
 
         if [[ $device_mode == "$mode_name" && $mode != "device_dfuhelper" ]]; then
             log "Found device in $mode_name mode."
@@ -2201,7 +2222,7 @@ device_dfuhelper() {
                 if [[ $device_mode == "Recovery" ]]; then
                     print "* Press and hold VOL DOWN and $top buttons."
                     for i in {4..1}; do
-                        [[ $i == 2 ]] && $irecovery -n
+                        [[ $i == 2 ]] && $irecovery $(device_ecid_arg) -n
                         echo -n "$i "
                         sleep 1
                     done
@@ -2270,7 +2291,7 @@ device_dfuhelper() {
         if [[ $? != 1 ]]; then
             if [[ -z $1 && $device_mode == "Recovery" ]]; then
                 log "Attempting to exit Recovery mode."
-                $irecovery -n
+                $irecovery $(device_ecid_arg) -n
             fi
             break
         fi
@@ -2427,7 +2448,7 @@ device_enter_mode() {
             fi
             while (( attempt <= attempts )); do
                 log "Finding device in kDFU mode... (Attempt $attempt of $attempts)"
-                if [[ $($irecovery -q 2>/dev/null | awk '/^MODE:/ {print $2}') == "DFU" ]]; then
+                if [[ $($irecovery $(device_ecid_arg) -q 2>/dev/null | awk '/^MODE:/ {print $2}') == "DFU" ]]; then
                     device_in=1
                 fi
                 if [[ $device_in == 1 ]]; then
@@ -2469,7 +2490,7 @@ device_enter_mode() {
             fi
 
             if [[ $device_mode == "DFU" ]]; then
-                local idi_output="$($irecovery -q)"
+                local idi_output="$($irecovery $(device_ecid_arg) -q)"
                 device_pwnd="$(echo "$idi_output" | awk '/^PWND/ {print $2}')"
                 device_srtg="$(echo "$idi_output" | awk '/^SRTG/ {print $2}')"
             fi
@@ -2524,7 +2545,7 @@ device_enter_mode() {
                 pause
                 echo
                 log "Checking for device"
-                device_pwnd="$($irecovery -q | awk '/^PWND/ {print $2}')"
+                device_pwnd="$($irecovery $(device_ecid_arg) -q | awk '/^PWND/ {print $2}')"
                 if [[ -n $device_pwnd ]]; then
                     log "Found device in pwned DFU mode."
                     print "* Pwned: $device_pwnd"
@@ -2555,11 +2576,11 @@ device_enter_mode() {
 
             log "Placing device to pwnDFU mode using pwnagetool"
             print "* If pwning fails and gets stuck, you can press Ctrl+C to cancel, then re-enter DFU and retry."
-            $pwnagetool -p
+            $pwnagetool $(device_ecid_arg) -p
             tool_pwned=$?
 
             log "Checking for device"
-            local idi_output="$($irecovery -q)"
+            local idi_output="$($irecovery $(device_ecid_arg) -q)"
             irec_pwned=$(echo "$idi_output" | grep -c "PWND")
             device_pwnd="$(echo "$idi_output" | awk '/^PWND/ {print $2}')"
             # irec_pwned is instances of "PWND" in serial, must be 1
@@ -2618,15 +2639,15 @@ device_send_unpacked_ibss() {
     patch_ibss
     if [[ $device_pwnd == *"wnder" ]]; then
         log "Sending packed iBSS..."
-        $pwnagetool -l pwnediBSS.dfu
+        $pwnagetool $(device_ecid_arg) -l pwnediBSS.dfu
         tool_pwned=$?
     elif [[ $device_proc == 6 && $device_pwnd == "meowing" ]]; then
         log "Sending iBSS..."
-        $irecovery -f pwnediBSS.dfu
+        $irecovery $(device_ecid_arg) -f pwnediBSS.dfu
         tool_pwned=$?
     else
         log "Sending unpacked iBSS..."
-        $pwnagetool -l pwnediBSS
+        $pwnagetool $(device_ecid_arg) -l pwnediBSS
         tool_pwned=$?
     fi
     rm -f pwnediBSS
@@ -2636,7 +2657,7 @@ device_send_unpacked_ibss() {
     fi
     sleep 1
     log "Checking for device"
-    local idi_output="$($irecovery -q 2>&1)"
+    local idi_output="$($irecovery $(device_ecid_arg) -q 2>&1)"
     device_pwnd="$(echo "$idi_output" | awk '/^PWND/ {print $2}')"
     if [[ -z $device_pwnd && $idi_output != "ERROR"* ]]; then
         log "Device should now be in pwned iBSS mode."
@@ -3340,7 +3361,7 @@ shsh_save() {
     local generator cryptex_generator apnonce cryptex_apnonce
 
     case $1 in
-        "apnonce" ) apnonce="$($irecovery -q | awk '/^NONC/ {print $2}')";;
+        "apnonce" ) apnonce="$($irecovery $(device_ecid_arg) -q | awk '/^NONC/ {print $2}')";;
         "version" ) version=$2;;
         "bbcheck" ) bbcheck=1;;
     esac
@@ -3395,7 +3416,7 @@ shsh_save() {
     if [[ $bbcheck == 1 ]]; then
         local bbserial=
         if [[ $device_argmode != "none" && $device_mode == "Normal" ]]; then
-            bbserial="$($ideviceinfo -k BasebandSerialNumber)"
+            bbserial="$($ideviceinfo $(device_udid_arg) -k BasebandSerialNumber)"
         else
             warn "Device is not normal mode. Cannot get BasebandSerialNumber."
         fi
@@ -6651,12 +6672,12 @@ restore_idevicerestore() {
         if [[ $device_type != "iPad2,"* ]]; then
             patch_ibss
             log "Sending iBSS..."
-            $irecovery -f pwnediBSS.dfu
+            $irecovery $(device_ecid_arg) -f pwnediBSS.dfu
             sleep 1
         fi
         log "Sending iBEC..."
         file_extract_from_archive "$ipsw_custom.ipsw" "Firmware/dfu/iBEC.${device_model}ap.RELEASE.dfu"
-        $irecovery -f "iBEC.${device_model}ap.RELEASE.dfu"
+        $irecovery $(device_ecid_arg) -f "iBEC.${device_model}ap.RELEASE.dfu"
         device_find_mode Recovery
     fi
     if [[ $debug_mode == 1 ]]; then
@@ -6665,6 +6686,7 @@ restore_idevicerestore() {
     if [[ -n $ipsw_nor_image ]]; then
         ExtraArgs+=" --nor-image $ipsw_nor_image"
     fi
+    ExtraArgs+=" $(device_idevicerestore_pin_arg)"
 
     log "Running idevicerestore with command: $idevicerestore2 $ExtraArgs \"$ipsw_custom.ipsw\""
     $idevicerestore2 $ExtraArgs "$ipsw_custom.ipsw"
@@ -6843,7 +6865,7 @@ restore_latest() {
     if [[ $device_proc == 1 && $device_target_vers == "3.1.3" && $mode == "customipsw" ]]; then
         log "Sending iBSS..."
         file_extract_from_archive "$ipsw_custom.ipsw" "Firmware/dfu/iBSS.${device_model}ap.RELEASE.dfu"
-        $irecovery -f "iBSS.${device_model}ap.RELEASE.dfu"
+        $irecovery $(device_ecid_arg) -f "iBSS.${device_model}ap.RELEASE.dfu"
         device_find_mode Recovery
 
     elif [[ $device_proc == 1 && $1 == "custom" ]]; then
@@ -6853,13 +6875,14 @@ restore_latest() {
                 print "* If your device is unable to be detected in DFU mode, try switching to a USB-C to USB-A dongle instead of USB-C dock/hub. (for S5L8900 devices only)"
             fi
             file_extract_from_archive "$ipsw_custom.ipsw" "Firmware/dfu/WTF.s5l8900xall.RELEASE.dfu"
-            $irecovery -f "WTF.s5l8900xall.RELEASE.dfu"
+            $irecovery $(device_ecid_arg) -f "WTF.s5l8900xall.RELEASE.dfu"
             device_find_mode DFU
         fi
     fi
     if [[ $debug_mode == 1 ]]; then
         ExtraArgs+=" -d"
     fi
+    ExtraArgs+=" $(device_idevicerestore_pin_arg)"
 
     log "Running idevicerestore with command: $idevicerestore2 $ExtraArgs \"$ipsw_path.ipsw\""
     $idevicerestore2 $ExtraArgs "$ipsw_path.ipsw"
@@ -6898,10 +6921,10 @@ restore_prepare_pwnrec64() {
     while (( attempt <= attempts_max )); do
         log "Entering pwned recovery mode... (Attempt $attempt of $attempts_max)"
         log "Sending iBSS..."
-        $irecovery -f $iBSS.im4p
+        $irecovery $(device_ecid_arg) -f $iBSS.im4p
         sleep 1
         log "Sending iBEC..."
-        $irecovery -f $iBEC.im4p
+        $irecovery $(device_ecid_arg) -f $iBEC.im4p
         sleep 3
         device_find_mode Recovery 2
         if [[ $? == 0 ]]; then
@@ -6912,7 +6935,7 @@ restore_prepare_pwnrec64() {
     done
     if (( device_proc >= 10 )); then
         log "irecovery -c go"
-        $irecovery -c "go"
+        $irecovery $(device_ecid_arg) -c "go"
         sleep 3
     fi
 
@@ -7109,7 +7132,7 @@ restore_prepare() {
                     log "Ignore the baseband error and do not disconnect your device yet"
                     device_find_mode Recovery 50
                     log "Attempting to exit recovery mode"
-                    $irecovery -n
+                    $irecovery $(device_ecid_arg) -n
                     log "Done. Your device should reboot now"
                 fi
             elif [[ $device_target_vers == "$device_latest_vers" ]]; then
@@ -7196,7 +7219,7 @@ restore_kuroutadori() {
     args+=("-y" "$ipsw_path.ipsw")
     device_enter_mode DFU
     kuroutadori_litera1n -D
-    device_pwnd="$($irecovery -q | awk '/^PWND/ {print $2}')"
+    device_pwnd="$($irecovery $(device_ecid_arg) -q | awk '/^PWND/ {print $2}')"
     if [[ $device_pwnd != "yolo" ]]; then
         device_pwnerror
     fi
@@ -7719,16 +7742,16 @@ device_ramdisk64() {
     restore_prepare_pwnrec64
 
     log "Booting, please wait..."
-    $irecovery -f RestoreRamdisk.img4
-    $irecovery -c ramdisk
-    $irecovery -f DeviceTree.img4
-    $irecovery -c devicetree
+    $irecovery $(device_ecid_arg) -f RestoreRamdisk.img4
+    $irecovery $(device_ecid_arg) -c ramdisk
+    $irecovery $(device_ecid_arg) -f DeviceTree.img4
+    $irecovery $(device_ecid_arg) -c devicetree
     if [[ $device_ramdisk_ios8 != 1 ]]; then
-        $irecovery -f Trustcache.img4
-        $irecovery -c firmware
+        $irecovery $(device_ecid_arg) -f Trustcache.img4
+        $irecovery $(device_ecid_arg) -c firmware
     fi
-    $irecovery -f Kernelcache.img4
-    $irecovery -c bootx
+    $irecovery $(device_ecid_arg) -f Kernelcache.img4
+    $irecovery $(device_ecid_arg) -c bootx
     sleep 6
 
     if [[ $device_ramdisk_ios8 == 1 ]]; then
@@ -8035,38 +8058,38 @@ device_ramdisk() {
     if [[ $device_type == "iPad1,1" && $build_id != "9"* ]]; then
         patch_ibss
         log "Sending iBSS..."
-        $irecovery -f pwnediBSS.dfu
+        $irecovery $(device_ecid_arg) -f pwnediBSS.dfu
         sleep 1
         log "Sending iBEC..."
-        $irecovery -f iBEC
+        $irecovery $(device_ecid_arg) -f iBEC
     elif (( device_proc < 5 )) && [[ $device_pwnrec != 1 ]]; then
         log "Sending iBSS..."
-        $irecovery -f iBSS
+        $irecovery $(device_ecid_arg) -f iBSS
     fi
     sleep 1
     if [[ $build_id != "7"* && $build_id != "8"* ]]; then
         log "Sending iBEC..."
-        $irecovery -f iBEC
+        $irecovery $(device_ecid_arg) -f iBEC
         if [[ $device_pwnrec == 1 ]]; then
-            $irecovery -c "go"
+            $irecovery $(device_ecid_arg) -c "go"
             sleep 3
         fi
     fi
     device_find_mode Recovery
     if [[ $1 != "justboot" ]]; then
         log "Sending ramdisk..."
-        $irecovery -f Ramdisk.dmg
+        $irecovery $(device_ecid_arg) -f Ramdisk.dmg
         log "Running ramdisk"
-        $irecovery -c "getenv ramdisk-delay" # required for s5l8900
-        $irecovery -c ramdisk
+        $irecovery $(device_ecid_arg) -c "getenv ramdisk-delay" # required for s5l8900
+        $irecovery $(device_ecid_arg) -c ramdisk
     fi
     log "Sending DeviceTree..."
-    $irecovery -f DeviceTree.dec
+    $irecovery $(device_ecid_arg) -f DeviceTree.dec
     log "Running devicetree"
-    $irecovery -c devicetree
+    $irecovery $(device_ecid_arg) -c devicetree
     log "Sending KernelCache..."
-    $irecovery -f Kernelcache.dec
-    $irecovery -c bootx
+    $irecovery $(device_ecid_arg) -f Kernelcache.dec
+    $irecovery $(device_ecid_arg) -c bootx
 
     if [[ $1 == "justboot" ]]; then
         log "Device should now boot."
@@ -8890,22 +8913,22 @@ shsh_save_onboard() {
     if [[ $device_proc == 4 && $device_pwnrec != 1 ]]; then
         patch_ibss
         log "Sending iBSS..."
-        $irecovery -f pwnediBSS.dfu
+        $irecovery $(device_ecid_arg) -f pwnediBSS.dfu
     fi
     sleep 1
     patch_ibec
     log "Sending iBEC..."
-    $irecovery -f pwnediBEC.dfu
+    $irecovery $(device_ecid_arg) -f pwnediBEC.dfu
     if [[ $device_pwnrec == 1 ]]; then
-        $irecovery -c "go"
+        $irecovery $(device_ecid_arg) -c "go"
         sleep 3
     fi
     device_find_mode Recovery
     log "Dumping raw dump now"
-    (echo -e "/upload ../resources/Lynx32b2_RELEASE.bin\ngo blob\n/exit") | $irecovery -s
-    $irecovery -g dump.raw
+    (echo -e "/upload ../resources/Lynx32b2_RELEASE.bin\ngo blob\n/exit") | $irecovery $(device_ecid_arg) -s
+    $irecovery $(device_ecid_arg) -g dump.raw
     log "Rebooting device"
-    $irecovery -n
+    $irecovery $(device_ecid_arg) -n
     local raw
     local err
     shsh_convert_onboard $1
@@ -9051,7 +9074,7 @@ menu_print_info() {
     fi
     echo
     if [[ $device_argmode == "entry" ]]; then
-        warn "Device type and/or ECID manually specified"
+        warn "Device type and/or ECID/UDID manually specified"
     fi
     print "* Device: $device_name (${device_type} - ${device_model}ap) in $device_mode mode"
     device_manufacturing
@@ -9278,9 +9301,9 @@ menu_appmanage() {
             "Install IPA"*          ) menu_ipa "$selected";;
             "Dump App as IPA"       ) device_dumpapp;;
             "Dump All Apps as IPA"  ) device_dumpapp all;;
-            "List User Apps"        ) device_pair; $ideviceinstaller list --user;;
-            "List System Apps"      ) device_pair; $ideviceinstaller list --system;;
-            "List All Apps"         ) device_pair; $ideviceinstaller list --all;;
+            "List User Apps"        ) device_pair; $ideviceinstaller $(device_udid_arg) list --user;;
+            "List System Apps"      ) device_pair; $ideviceinstaller $(device_udid_arg) list --system;;
+            "List All Apps"         ) device_pair; $ideviceinstaller $(device_udid_arg) list --all;;
             "Go Back" ) back=1;;
         esac
     done
@@ -9451,9 +9474,9 @@ menu_backup_encryption() {
         select_option "${menu_items[@]}"
         selected="${menu_items[$?]}"
         case $selected in
-            "Encryption On"   ) "$dir/idevicebackup2" -i encryption on; pause;;
-            "Encryption Off"  ) "$dir/idevicebackup2" -i encryption off; pause;;
-            "Change Password" ) "$dir/idevicebackup2" -i changepw; pause;;
+            "Encryption On"   ) "$dir/idevicebackup2" $(device_udid_arg) -i encryption on; pause;;
+            "Encryption Off"  ) "$dir/idevicebackup2" $(device_udid_arg) -i encryption off; pause;;
+            "Change Password" ) "$dir/idevicebackup2" $(device_udid_arg) -i changepw; pause;;
             "Go Back" ) back=1;;
         esac
     done
@@ -9534,8 +9557,8 @@ menu_ipa() {
                 log "Using the selected account: $selected_account"
 
                 device_pair
-                device_udid=$($ideviceinfo -s -k UniqueDeviceID)
-                [[ -z $device_udid ]] && device_udid=$($ideviceinfo -k UniqueDeviceID)
+                device_udid=$($ideviceinfo $(device_udid_arg) -s -k UniqueDeviceID)
+                [[ -z $device_udid ]] && device_udid=$($ideviceinfo $(device_udid_arg) -k UniqueDeviceID)
                 if [[ -z $device_udid ]]; then
                     warn "Unable to get device UDID. Cannot continue."
                     pause
@@ -9563,7 +9586,7 @@ menu_ipa() {
 
                 device_pair
                 log "Installing IPA using ideviceinstaller..."
-                $ideviceinstaller install temp.ipa
+                $ideviceinstaller $(device_udid_arg) install temp.ipa
                 rm -f temp.ipa
                 print "* If you see an error regarding verification, make sure that your iOS device is connected to the Internet."
                 pause
@@ -11408,9 +11431,9 @@ menu_miscutilities() {
                 mkdir -p ../saved/info
                 log "Running ideviceinfo"
                 local info="../saved/info/device-$device_ecid-$device_type-$(date +%Y-%m-%d-%H%M).txt"
-                $ideviceinfo > $info
+                $ideviceinfo $(device_udid_arg) > $info
                 if [[ $? != 0 ]]; then
-                    $ideviceinfo -s > $info
+                    $ideviceinfo $(device_udid_arg) -s > $info
                 fi
                 log "Device Info exported to: $info"
             ;;
@@ -11419,9 +11442,9 @@ menu_miscutilities() {
                 mkdir -p ../saved/info
                 log "Running idevicediagnostics"
                 local info="../saved/info/battery-$device_ecid-$device_type-$(date +%Y-%m-%d-%H%M).txt"
-                $idevicediagnostics ioregentry AppleSmartBattery > $info
+                $idevicediagnostics $(device_udid_arg) ioregentry AppleSmartBattery > $info
                 if [[ $? != 0 ]]; then
-                    $idevicediagnostics ioregentry AppleARMPMUCharger > $info
+                    $idevicediagnostics $(device_udid_arg) ioregentry AppleARMPMUCharger > $info
                 fi
                 log "Battery Info exported to: $info"
             ;;
@@ -11594,7 +11617,7 @@ menu_usefulutilities() {
                     continue
                 fi
                 device_pair
-                "$dir/idevicesyslog" -q
+                "$dir/idevicesyslog" $(device_udid_arg) -q
             ;;
             "Go Back" ) back=1;;
         esac
@@ -11622,14 +11645,14 @@ device_pair() {
         print "* You may select \"Don't Trust\" on the prompt as a workaround, but that can limit some functionality."
     fi
     log "Attempting idevicepair"
-    "$dir/idevicepair" pair
+    "$dir/idevicepair" $(device_udid_arg) pair
     local opt=$?
     if [[ $opt != 0 ]]; then
         log "Unlock and press \"Trust\" on the device before pressing Enter/Return."
         print "* If you denied the trust dialog, unplug and replug the device."
         pause
         log "Attempting idevicepair"
-        "$dir/idevicepair" pair
+        "$dir/idevicepair" $(device_udid_arg) pair
         opt=$?
     fi
     if [[ $opt == 0 ]]; then
@@ -12167,12 +12190,12 @@ device_activate() {
             print "* For hacktivation, go to \"Restore/Downgrade\" or \"Useful Utilities -> Hacktivate Device\" instead."
         fi
     fi
-    $ideviceactivation activate
+    $ideviceactivation $(device_udid_arg) activate
     if [[ $device_name == "iPod"* ]] && (( device_vers_maj <= 3 )); then
-        $ideviceactivation itunes
+        $ideviceactivation $(device_udid_arg) itunes
     fi
     print "* If it returns an error, just try again."
-    device_unactivated=$($ideviceactivation state | grep -c "Unactivated")
+    device_unactivated=$($ideviceactivation $(device_udid_arg) state | grep -c "Unactivated")
     pause
 }
 
@@ -12186,8 +12209,8 @@ device_deactivate() {
         return
     fi
     log "Attempting to deactivate device with ideviceactivation"
-    $ideviceactivation deactivate
-    device_unactivated=$($ideviceactivation state | grep -c "Unactivated")
+    $ideviceactivation $(device_udid_arg) deactivate
+    device_unactivated=$($ideviceactivation $(device_udid_arg) state | grep -c "Unactivated")
     if [[ -n $device_actrec || -n $device_auto_actrec ]]; then
         device_actrec=
         device_auto_actrec=
@@ -12536,6 +12559,7 @@ device_dfuipsw() {
     ipsw_path="$ipsw_dfuipsw"
     device_enter_mode Recovery
     ipsw_extract
+    ExtraArgs+=" $(device_idevicerestore_pin_arg)"
     log "Running idevicerestore with command: $idevicerestore $ExtraArgs \"$ipsw_path.ipsw\""
     $idevicerestore $ExtraArgs "$ipsw_path.ipsw"
     log "Device should now be stuck in DFU mode"
@@ -12873,17 +12897,17 @@ device_justboot_specialios7() {
     device_rd_build=
     patch_ibss
     log "Sending iBSS..."
-    $irecovery -f pwnediBSS.dfu
+    $irecovery $(device_ecid_arg) -f pwnediBSS.dfu
     sleep 1
     log "Sending iBEC..."
-    $irecovery -f $saves/pwnediBEC.dfu
+    $irecovery $(device_ecid_arg) -f $saves/pwnediBEC.dfu
     device_find_mode Recovery
     log "devicetree"
-    $irecovery -f $patches/DeviceTree.n81ap.img3
-    $irecovery -c devicetree
+    $irecovery $(device_ecid_arg) -f $patches/DeviceTree.n81ap.img3
+    $irecovery $(device_ecid_arg) -c devicetree
     log "kernelcache"
-    $irecovery -f $saves/$device_target_build/kernelcache
-    $irecovery -c bootx
+    $irecovery $(device_ecid_arg) -f $saves/$device_target_build/kernelcache
+    $irecovery $(device_ecid_arg) -c bootx
     log "Device should now boot."
 }
 
@@ -12963,7 +12987,7 @@ device_ideviceinstaller() {
     IFS='|' read -r -a ipa_files <<< "$ipa_path"
     for i in "${ipa_files[@]}"; do
         log "Installing: $i"
-        $ideviceinstaller install "$i"
+        $ideviceinstaller $(device_udid_arg) install "$i"
     done
 }
 
@@ -13097,7 +13121,7 @@ device_dumpapp() {
     fi
 
     device_pair
-    local available_apps_base="$($ideviceinstaller list --user)"
+    local available_apps_base="$($ideviceinstaller $(device_udid_arg) list --user)"
     local available_apps_json="["
     while IFS= read -r line; do
         [[ $line == CFBundleIdentifier* ]] && continue
@@ -13208,7 +13232,7 @@ device_backup_create() {
     pushd "$(dirname $device_backup)"
     dir="../../$dir"
     export LD_LIBRARY_PATH="$dir/lib"
-    "$dir/idevicebackup2" backup --full "$(basename $device_backup)"
+    "$dir/idevicebackup2" $(device_udid_arg) backup --full "$(basename $device_backup)"
     popd
 }
 
@@ -13218,7 +13242,7 @@ device_backup_restore() {
     pushd "$(dirname $device_backup)"
     dir="../../$dir"
     export LD_LIBRARY_PATH="$dir/lib"
-    "$dir/idevicebackup2" -i restore --system --settings -s "$(ls "$(basename $device_backup)")" "$(basename $device_backup)"
+    "$dir/idevicebackup2" $(device_udid_arg) -i restore --system --settings -s "$(ls "$(basename $device_backup)")" "$(basename $device_backup)"
     popd
 }
 
@@ -13232,7 +13256,7 @@ device_erase() {
         error "Not proceeding."
     fi
     log "Proceeding."
-    "$dir/idevicebackup2" erase
+    "$dir/idevicebackup2" $(device_udid_arg) erase
 }
 
 device_trollrestore() {
@@ -13401,7 +13425,7 @@ main() {
         "enterrecovery") device_enter_mode Recovery;;
         "exitrecovery" )
             log "Attempting to exit Recovery mode."
-            $irecovery -n
+            $irecovery $(device_ecid_arg) -n
             if [[ $device_proc != 1 && $device_type != "iPod2,1" ]] && (( device_proc <= device_proc_32bit )); then
                 print "* Note: For tethered downgrades, you need to boot your device using the Just Boot option. Exiting recovery mode will not work."
             fi
@@ -13416,10 +13440,10 @@ main() {
         ;;
         "customipsw"   ) restore_customipsw;;
         "getversion"   ) device_enter_ramdisk getversion;;
-        "shutdown"     ) device_pair; $idevicediagnostics shutdown;;
+        "shutdown"     ) device_pair; $idevicediagnostics $(device_udid_arg) shutdown;;
         "restart"      )
             device_pair
-            $idevicediagnostics restart
+            $idevicediagnostics $(device_udid_arg) restart
             if [[ $device_type == AppleTV* ]]; then
                 print "* Unplug the USB cable to allow the Apple TV to boot."
                 print "* If the device re-enters Recovery mode, unplug the USB cable and power cycle the device."
@@ -13472,6 +13496,7 @@ for i in "$@"; do
         "--device="*        ) [[ -z $device_argmode ]] && device_argmode="entry"; device_type="${i#*=}";;
         "--ecid="*          ) [[ -z $device_argmode ]] && device_argmode="entry"; device_ecid="${i#*=}";;
         "--model="*         ) [[ -z $device_argmode ]] && device_argmode="entry"; device_model="${i#*=}";;
+        "--udid="*          ) [[ -z $device_argmode ]] && device_argmode="entry"; device_udid="${i#*=}";;
 
         # main_argmode setters
         "--dfuhelper"       ) main_argmode="device_dfuhelper";;
