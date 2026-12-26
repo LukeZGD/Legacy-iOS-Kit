@@ -1456,7 +1456,7 @@ device_get_normal_candidates() {
 device_get_recovery_candidates() {
     local type mode ecid model display_name mode_lower
     while IFS='|' read -r type mode ecid model display_name; do
-        [[ -n $ecid ]] || continue
+        [[ -n $mode ]] || continue
         mode_lower="$(echo "$mode" | tr '[:upper:]' '[:lower:]')"
         case $mode_lower in
             normal   ) mode="Normal";;
@@ -1493,7 +1493,7 @@ device_select_target() {
 
     for candidate in "${candidates[@]}"; do
         IFS='|' read -r c_type c_mode c_ecid c_udid c_model <<< "$candidate"
-        labels+=("$c_type | $c_mode | $c_ecid")
+        labels+=("${c_type:-Unknown} | ${c_mode:-Unknown} | ${c_ecid:-Unknown}")
     done
 
     if (( ${#candidates[@]} > 1 )); then
@@ -1508,6 +1508,10 @@ device_select_target() {
     log "Selected device: ${labels[$idx]}"
     device_ecid="$c_ecid"
     device_udid="$c_udid"
+    device_selected_mode="$c_mode"
+    if [[ $c_mode == "WTF" && -z $c_ecid && -z $c_udid ]]; then
+        device_selected_wtf=1
+    fi
 }
 
 device_get_udid_from_ecid() {
@@ -1661,8 +1665,11 @@ device_get_info() {
     fi
     if [[ $device_argmode != "none" && $device_argmode != "entry" &&
           $main_argmode != "device_enter_ramdisk_menu" &&
-          -z $device_ecid && -z $device_udid ]]; then
+          -z $device_ecid && -z $device_udid && -z $device_selected_mode ]]; then
         device_select_target
+        if [[ -n $device_selected_mode && -z $device_ecid && -z $device_udid ]]; then
+            device_mode="$device_selected_mode"
+        fi
     fi
     if [[ $device_argmode == "none" ]]; then
         log "No device mode is enabled."
@@ -1671,7 +1678,7 @@ device_get_info() {
     elif [[ $main_argmode == "device_enter_ramdisk_menu" ]]; then
         log "sshrd-menu flag detected, assuming device is in SSH ramdisk mode"
         device_mode="Normal"
-    elif [[ -z $device_ecid || -n $device_udid ]]; then
+    elif [[ -z $device_mode && ( -z $device_ecid || -n $device_udid ) ]]; then
         log "Finding device in Normal mode..."
         if [[ $platform == "linux" ]]; then
             print "* If it gets stuck here, try to restart your PC"
@@ -1689,7 +1696,7 @@ device_get_info() {
                 idi_output="$idi_output2"
             fi
         fi
-    else
+    elif [[ $device_selected_wtf != 1 ]]; then
         log "No Normal mode device found with ECID $device_ecid, checking Recovery/DFU mode..."
     fi
 
@@ -1723,17 +1730,24 @@ device_get_info() {
     log "Getting device info..."
     case $device_mode in
         "WTF" | "DFU" | "Recovery" )
-            if [[ -n $device_argmode ]]; then
-                device_entry
-            else
-                idi_output="$($irecovery $(device_ecid_arg) -q)"
-                device_type=$(echo "$idi_output" | awk '/^PRODUCT/ {print $2}')
-                device_ecid=$(printf "%d" "$(echo "$idi_output" | awk '/^ECID/ {print $2}')") # converts hex ecid to dec
-            fi
-            [[ -z $idi_output ]] && idi_output="$($irecovery $(device_ecid_arg) -q)"
-            device_model=$(echo "$idi_output" | awk '/^MODEL/ {print $2}')
-            if [[ $device_mode != "DFU" && $device_argmode != "entry" && $device_model == "m68ap" ]]; then
+            if [[ $device_selected_wtf == 1 ]]; then
+                warn "The selected WTF mode device cannot be pinned by ECID."
+                print "* Unplug all other iOS devices now, otherwise commands may be sent to another device."
+                pause
                 device_entry_s5l8900
+            else
+                if [[ -n $device_argmode ]]; then
+                    device_entry
+                else
+                    idi_output="$($irecovery $(device_ecid_arg) -q)"
+                    device_type=$(echo "$idi_output" | awk '/^PRODUCT/ {print $2}')
+                    device_ecid=$(printf "%d" "$(echo "$idi_output" | awk '/^ECID/ {print $2}')") # converts hex ecid to dec
+                fi
+                [[ -z $idi_output ]] && idi_output="$($irecovery $(device_ecid_arg) -q)"
+                device_model=$(echo "$idi_output" | awk '/^MODEL/ {print $2}')
+                if [[ $device_mode != "DFU" && $device_argmode != "entry" && $device_model == "m68ap" ]]; then
+                    device_entry_s5l8900
+                fi
             fi
             if [[ $device_mode == "Recovery" ]]; then
                 device_vers=$(echo "/exit" | $irecovery $(device_ecid_arg) -s | grep -a "iBoot-" | awk '{print $3}')
