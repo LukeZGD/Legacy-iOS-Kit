@@ -972,15 +972,13 @@ device_entry() {
 
     if [[ $main_argmode == "device_justboot"* || $main_argmode == "device_enter_ramdisk"* ]]; then
         :
-    elif [[ $device_argmode == "none" && -n $device_ecid ]]; then
+    elif [[ -n $device_ecid ]]; then
         :
     elif [[ $device_type != "iPhone1,"* && $device_type != "iPod1,1" &&
             $device_type != AppleTV* && $device_mode != "Normal" ]]; then
         until [[ -n $device_ecid_entry ]] && [ "$device_ecid_entry" -eq "$device_ecid_entry" ]; do
             read -p "$(input 'Enter device ECID (must be decimal): ')" device_ecid_entry
         done
-    fi
-    if [[ $device_argmode == "none" && -z $device_ecid ]]; then
         device_ecid="$device_ecid_entry"
     fi
     if [[ -n $device_ecid_entry && $main_argmode == "device_justboot"* ]]; then
@@ -1199,6 +1197,51 @@ device_idevicerestore_pin_arg() {
     fi
 }
 
+device_get_connected_udids() {
+    if [[ ! -x "$dir/idevice_id" ]]; then
+        return 1
+    fi
+    "$dir/idevice_id" -l 2>/dev/null | while IFS= read -r udid; do
+        [[ -n $udid ]] && echo "$udid"
+    done
+}
+
+device_get_udid_from_ecid() {
+    local ecid="$1"
+    local udid
+    local chip_id
+    local found_udid
+    [[ -n $ecid ]] || return 1
+
+    if [[ -x "$dir/idevice_id" ]]; then
+        while IFS= read -r udid; do
+            [[ -n $udid ]] || continue
+            found_udid=1
+            chip_id="$($ideviceinfo --udid "$udid" -s -k UniqueChipID 2>/dev/null)"
+            [[ -z $chip_id ]] && chip_id="$($ideviceinfo --udid "$udid" -k UniqueChipID 2>/dev/null)"
+            if [[ $chip_id == "$ecid" ]]; then
+                echo "$udid"
+                return 0
+            fi
+        done < <(device_get_connected_udids)
+    fi
+
+    # fallback for when idevice_id is unavailable or lists no devices
+    if [[ -z $found_udid ]]; then
+        chip_id="$($ideviceinfo -s -k UniqueChipID 2>/dev/null)"
+        [[ -z $chip_id ]] && chip_id="$($ideviceinfo -k UniqueChipID 2>/dev/null)"
+        if [[ $chip_id == "$ecid" ]]; then
+            udid="$($ideviceinfo -s -k UniqueDeviceID 2>/dev/null)"
+            [[ -z $udid ]] && udid="$($ideviceinfo -k UniqueDeviceID 2>/dev/null)"
+            if [[ -n $udid ]]; then
+                echo "$udid"
+                return 0
+            fi
+        fi
+    fi
+    return 1
+}
+
 device_get_paired_info() {
     local idi_output="$($ideviceinfo $(device_udid_arg))"
     device_model="$(echo "$idi_output" | awk '/^HardwareModel/ {print $2}')"
@@ -1326,6 +1369,10 @@ device_get_info() {
     if [[ ! -s $ideviceinfo ]]; then
         error "ideviceinfo not found. Make sure to update the script and/or check your Internet connection."
     fi
+    if [[ $device_argmode != "none" && -n $device_ecid && -z $device_udid ]]; then
+        local matched_udid="$(device_get_udid_from_ecid "$device_ecid")"
+        [[ -n $matched_udid ]] && device_udid="$matched_udid"
+    fi
     if [[ $device_argmode == "none" ]]; then
         log "No device mode is enabled."
         device_mode="none"
@@ -1333,7 +1380,7 @@ device_get_info() {
     elif [[ $main_argmode == "device_enter_ramdisk_menu" ]]; then
         log "sshrd-menu flag detected, assuming device is in SSH ramdisk mode"
         device_mode="Normal"
-    else
+    elif [[ -z $device_ecid || -n $device_udid ]]; then
         log "Finding device in Normal mode..."
         if [[ $platform == "linux" ]]; then
             print "* If it gets stuck here, try to restart your PC"
@@ -1351,9 +1398,11 @@ device_get_info() {
                 idi_output="$idi_output2"
             fi
         fi
+    else
+        log "No Normal mode device found with ECID $device_ecid, checking Recovery/DFU mode..."
     fi
 
-    if [[ -z $device_mode ]]; then
+    if [[ -z $device_mode && ( -z $device_udid || -n $device_ecid ) ]]; then
         log "Finding device in Recovery/DFU mode..."
         device_mode="$($irecovery $(device_ecid_arg) -q | awk '/^MODE:/ {print $2}')"
     fi
@@ -1370,6 +1419,10 @@ device_get_info() {
         else
             error_msg+=$'\n* If your device in normal mode is not being detected, this is likely a usbmuxd issue.'
             error_msg+=$'\n* You may also try again in a live USB.'
+        fi
+        if [[ -n $device_udid && -z $device_ecid ]]; then
+            error_msg+=$'\n* A device with UDID '"$device_udid"' was not found in Normal mode.'
+            error_msg+=$'\n* If the device is in Recovery/DFU mode, specify its ECID with --ecid=<ecid> instead.'
         fi
         error_msg+=$'\n* Try restarting your PC/Mac as well as using different USB ports/cables.'
         error_msg+=$'\n* For more details, read the "Troubleshooting" wiki page in GitHub.\n* Troubleshooting link: https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Troubleshooting'
@@ -1427,7 +1480,9 @@ device_get_info() {
             fi
             if [[ $main_argmode != "device_enter_ramdisk_menu" ]]; then
                 [[ -z $idi_output2 ]] && idi_output2="$($ideviceinfo $(device_udid_arg))"
-                device_ecid=$(echo "$idi_output" | awk '/^UniqueChipID/ {print $2}')
+                local queried_ecid="$(echo "$idi_output" | awk '/^UniqueChipID/ {print $2}')"
+                [[ -z $queried_ecid ]] && queried_ecid="$(echo "$idi_output2" | awk '/^UniqueChipID/ {print $2}')"
+                [[ -n $queried_ecid ]] && device_ecid="$queried_ecid"
                 device_model=$(echo "$idi_output" | awk '/^HardwareModel/ {print $2}')
                 [[ -z $device_model ]] && device_model=$(echo "$idi_output2" | awk '/^HardwareModel/ {print $2}')
                 device_vers=$(echo "$idi_output" | awk '/^ProductVersion/ {print $2}')
@@ -1436,8 +1491,9 @@ device_get_info() {
                 device_vers_min=$(echo "$device_vers" | cut -d. -f2)
                 device_build=$(echo "$idi_output" | awk '/^BuildVersion/ {print $2}')
                 [[ -z $device_build ]] && device_build=$(echo "$idi_output2" | awk '/^BuildVersion/ {print $2}')
-                device_udid=$(echo "$idi_output" | awk '/^UniqueDeviceID/ {print $2}')
-                [[ -z $device_udid ]] && device_udid=$(echo "$idi_output2" | awk '/^UniqueDeviceID/ {print $2}')
+                local queried_udid="$(echo "$idi_output" | awk '/^UniqueDeviceID/ {print $2}')"
+                [[ -z $queried_udid ]] && queried_udid="$(echo "$idi_output2" | awk '/^UniqueDeviceID/ {print $2}')"
+                [[ -n $queried_udid ]] && device_udid="$queried_udid"
                 if [[ $device_type == "iPod2,1" ]]; then
                     device_newbr="$(echo "$idi_output2" | awk '/^ModelNumber/ {print $2}' | grep -c 'C')"
                 fi
@@ -13494,9 +13550,9 @@ for i in "$@"; do
 
         # entry parameters
         "--device="*        ) [[ -z $device_argmode ]] && device_argmode="entry"; device_type="${i#*=}";;
-        "--ecid="*          ) [[ -z $device_argmode ]] && device_argmode="entry"; device_ecid="${i#*=}";;
+        "--ecid="*          ) device_ecid="${i#*=}";;
         "--model="*         ) [[ -z $device_argmode ]] && device_argmode="entry"; device_model="${i#*=}";;
-        "--udid="*          ) [[ -z $device_argmode ]] && device_argmode="entry"; device_udid="${i#*=}";;
+        "--udid="*          ) device_udid="${i#*=}";;
 
         # main_argmode setters
         "--dfuhelper"       ) main_argmode="device_dfuhelper";;
