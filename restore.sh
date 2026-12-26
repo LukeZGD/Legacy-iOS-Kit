@@ -1197,10 +1197,241 @@ device_idevicerestore_pin_arg() {
     fi
 }
 
+device_type_from_model() {
+    local device_model="$(echo "$1" | tr '[:upper:]' '[:lower:]')"
+    device_model="${device_model%ap}"
+    case $device_model in
+        k66  ) echo "AppleTV2,1";;
+        j33  ) echo "AppleTV3,1";;
+        j33i ) echo "AppleTV3,2";;
+        j42d ) echo "AppleTV5,3";;
+        k48  ) echo "iPad1,1";;
+        k93  ) echo "iPad2,1";;
+        k94  ) echo "iPad2,2";;
+        k95  ) echo "iPad2,3";;
+        k93a ) echo "iPad2,4";;
+        p105 ) echo "iPad2,5";;
+        p106 ) echo "iPad2,6";;
+        p107 ) echo "iPad2,7";;
+        j1   ) echo "iPad3,1";;
+        j2   ) echo "iPad3,2";;
+        j2a  ) echo "iPad3,3";;
+        p101 ) echo "iPad3,4";;
+        p102 ) echo "iPad3,5";;
+        p103 ) echo "iPad3,6";;
+        j71  ) echo "iPad4,1";;
+        j72  ) echo "iPad4,2";;
+        j73  ) echo "iPad4,3";;
+        j85  ) echo "iPad4,4";;
+        j86  ) echo "iPad4,5";;
+        j87  ) echo "iPad4,6";;
+        j85m ) echo "iPad4,7";;
+        j86m ) echo "iPad4,8";;
+        j87m ) echo "iPad4,9";;
+        j96  ) echo "iPad5,1";;
+        j97  ) echo "iPad5,2";;
+        j81  ) echo "iPad5,3";;
+        j82  ) echo "iPad5,4";;
+        j127 ) echo "iPad6,3";;
+        j128 ) echo "iPad6,4";;
+        j98a ) echo "iPad6,7";;
+        j99a ) echo "iPad6,8";;
+        j71s ) echo "iPad6,11";;
+        j71t ) echo "iPad6,11";;
+        j72s ) echo "iPad6,12";;
+        j72t ) echo "iPad6,12";;
+        j120 ) echo "iPad7,1";;
+        j121 ) echo "iPad7,2";;
+        j207 ) echo "iPad7,3";;
+        j208 ) echo "iPad7,4";;
+        j71b ) echo "iPad7,5";;
+        j72b ) echo "iPad7,6";;
+        j171 ) echo "iPad7,11";;
+        j172 ) echo "iPad7,12";;
+        j317 ) echo "iPad8,1";;
+        j317x) echo "iPad8,2";;
+        j318 ) echo "iPad8,3";;
+        j318x) echo "iPad8,4";;
+        j320 ) echo "iPad8,5";;
+        j320x) echo "iPad8,6";;
+        j321 ) echo "iPad8,7";;
+        j321x) echo "iPad8,8";;
+        j417 ) echo "iPad8,9";;
+        j418 ) echo "iPad8,10";;
+        j420 ) echo "iPad8,11";;
+        j421 ) echo "iPad8,12";;
+        j210 ) echo "iPad11,1";;
+        j211 ) echo "iPad11,2";;
+        j217 ) echo "iPad11,3";;
+        j218 ) echo "iPad11,4";;
+        j171a) echo "iPad11,6";;
+        j172a) echo "iPad11,7";;
+        j181 ) echo "iPad12,1";;
+        j182 ) echo "iPad12,2";;
+        m68  ) echo "iPhone1,1";;
+        n82  ) echo "iPhone1,2";;
+        n88  ) echo "iPhone2,1";;
+        n90  ) echo "iPhone3,1";;
+        n90b ) echo "iPhone3,2";;
+        n92  ) echo "iPhone3,3";;
+        n94  ) echo "iPhone4,1";;
+        n41  ) echo "iPhone5,1";;
+        n42  ) echo "iPhone5,2";;
+        n48  ) echo "iPhone5,3";;
+        n49  ) echo "iPhone5,4";;
+        n51  ) echo "iPhone6,1";;
+        n53  ) echo "iPhone6,2";;
+        n56  ) echo "iPhone7,1";;
+        n61  ) echo "iPhone7,2";;
+        n71  ) echo "iPhone8,1";;
+        n71m ) echo "iPhone8,1";;
+        n66  ) echo "iPhone8,2";;
+        n66m ) echo "iPhone8,2";;
+        n69  ) echo "iPhone8,4";;
+        n69u ) echo "iPhone8,4";;
+        d10  ) echo "iPhone9,1";;
+        d11  ) echo "iPhone9,2";;
+        d101 ) echo "iPhone9,3";;
+        d111 ) echo "iPhone9,4";;
+        d20  ) echo "iPhone10,1";;
+        d21  ) echo "iPhone10,2";;
+        d22  ) echo "iPhone10,3";;
+        d201 ) echo "iPhone10,4";;
+        d211 ) echo "iPhone10,5";;
+        d221 ) echo "iPhone10,6";;
+        d321 ) echo "iPhone11,2";;
+        d331 ) echo "iPhone11,4";;
+        d331p) echo "iPhone11,6";;
+        n841 ) echo "iPhone11,8";;
+        n104 ) echo "iPhone12,1";;
+        d421 ) echo "iPhone12,3";;
+        d431 ) echo "iPhone12,5";;
+        d79  ) echo "iPhone12,8";;
+        n45  ) echo "iPod1,1";;
+        n72  ) echo "iPod2,1";;
+        n18  ) echo "iPod3,1";;
+        n81  ) echo "iPod4,1";;
+        n78  ) echo "iPod5,1";;
+        n102 ) echo "iPod7,1";;
+        n112 ) echo "iPod9,1";;
+    esac
+}
+
+device_model_from_type() {
+    local device_type="$1"
+    case $device_type in
+        AppleTV2,1 ) echo "k66";;
+        AppleTV3,1 ) echo "j33";;
+        AppleTV3,2 ) echo "j33i";;
+        AppleTV5,3 ) echo "j42d";;
+        iPad1,1  ) echo "k48";;
+        iPad2,1  ) echo "k93";;
+        iPad2,2  ) echo "k94";;
+        iPad2,3  ) echo "k95";;
+        iPad2,4  ) echo "k93a";;
+        iPad2,5  ) echo "p105";;
+        iPad2,6  ) echo "p106";;
+        iPad2,7  ) echo "p107";;
+        iPad3,1  ) echo "j1";;
+        iPad3,2  ) echo "j2";;
+        iPad3,3  ) echo "j2a";;
+        iPad3,4  ) echo "p101";;
+        iPad3,5  ) echo "p102";;
+        iPad3,6  ) echo "p103";;
+        iPad4,1  ) echo "j71";;
+        iPad4,2  ) echo "j72";;
+        iPad4,3  ) echo "j73";;
+        iPad4,4  ) echo "j85";;
+        iPad4,5  ) echo "j86";;
+        iPad4,6  ) echo "j87";;
+        iPad4,7  ) echo "j85m";;
+        iPad4,8  ) echo "j86m";;
+        iPad4,9  ) echo "j87m";;
+        iPad5,1  ) echo "j96";;
+        iPad5,2  ) echo "j97";;
+        iPad5,3  ) echo "j81";;
+        iPad5,4  ) echo "j82";;
+        iPad6,3  ) echo "j127";;
+        iPad6,4  ) echo "j128";;
+        iPad6,7  ) echo "j98a";;
+        iPad6,8  ) echo "j99a";;
+        #iPad6,11 ) device_model="j71s";;
+        #iPad6,12 ) device_model="j72s";;
+        iPad7,1  ) echo "j120";;
+        iPad7,2  ) echo "j121";;
+        iPad7,3  ) echo "j207";;
+        iPad7,4  ) echo "j208";;
+        iPad7,5  ) echo "j71b";;
+        iPad7,6  ) echo "j72b";;
+        iPad7,11 ) echo "j171";;
+        iPad7,12 ) echo "j172";;
+        iPad8,1  ) echo "j317";;
+        iPad8,2  ) echo "j317x";;
+        iPad8,3  ) echo "j318";;
+        iPad8,4  ) echo "j318x";;
+        iPad8,5  ) echo "j320";;
+        iPad8,6  ) echo "j320x";;
+        iPad8,7  ) echo "j321";;
+        iPad8,8  ) echo "j321x";;
+        iPad8,9  ) echo "j417";;
+        iPad8,10 ) echo "j418";;
+        iPad8,11 ) echo "j420";;
+        iPad8,12 ) echo "j421";;
+        iPad11,1 ) echo "j210";;
+        iPad11,2 ) echo "j211";;
+        iPad11,3 ) echo "j217";;
+        iPad11,4 ) echo "j218";;
+        iPad11,6 ) echo "j171a";;
+        iPad11,7 ) echo "j172a";;
+        iPad12,1 ) echo "j181";;
+        iPad12,2 ) echo "j182";;
+        iPhone1,1) echo "m68";;
+        iPhone1,2) echo "n82";;
+        iPhone2,1) echo "n88";;
+        iPhone3,1) echo "n90";;
+        iPhone3,2) echo "n90b";;
+        iPhone3,3) echo "n92";;
+        iPhone4,1) echo "n94";;
+        iPhone5,1) echo "n41";;
+        iPhone5,2) echo "n42";;
+        iPhone5,3) echo "n48";;
+        iPhone5,4) echo "n49";;
+        iPhone6,1) echo "n51";;
+        iPhone6,2) echo "n53";;
+        iPhone7,1) echo "n56";;
+        iPhone7,2) echo "n61";;
+        #iPhone8,1) device_model="n71";;
+        #iPhone8,2) device_model="n66";;
+        #iPhone8,4) device_model="n69";;
+        iPhone9,1) echo "d10";;
+        iPhone9,2) echo "d11";;
+        iPhone9,3) echo "d101";;
+        iPhone9,4) echo "d111";;
+        iPhone10,1) echo "d20";;
+        iPhone10,2) echo "d21";;
+        iPhone10,3) echo "d22";;
+        iPhone10,4) echo "d201";;
+        iPhone10,5) echo "d211";;
+        iPhone10,6) echo "d221";;
+        iPhone11,2) echo "d321";;
+        iPhone11,4) echo "d331";;
+        iPhone11,6) echo "d331p";;
+        iPhone11,8) echo "n841";;
+        iPhone12,1) echo "n104";;
+        iPhone12,3) echo "d421";;
+        iPhone12,5) echo "d431";;
+        iPhone12,8) echo "d79";;
+        iPod1,1 ) echo "n45";;
+        iPod2,1 ) echo "n72";;
+        iPod3,1 ) echo "n18";;
+        iPod4,1 ) echo "n81";;
+        iPod5,1 ) echo "n78";;
+        iPod7,1 ) echo "n102";;
+        iPod9,1 ) echo "n112";;
+    esac
+}
+
 device_get_connected_udids() {
-    if [[ ! -x "$dir/idevice_id" ]]; then
-        return 1
-    fi
     "$dir/idevice_id" -l 2>/dev/null | while IFS= read -r udid; do
         [[ -n $udid ]] && echo "$udid"
     done
@@ -1208,35 +1439,22 @@ device_get_connected_udids() {
 
 device_get_normal_candidates() {
     local udid info type ecid model
-    if [[ -x "$dir/idevice_id" ]]; then
-        while IFS= read -r udid; do
-            [[ -n $udid ]] || continue
-            info="$($ideviceinfo --udid "$udid" -s 2>/dev/null)"
-            [[ -z $info ]] && info="$($ideviceinfo --udid "$udid" 2>/dev/null)"
-            [[ -n $info ]] || continue
-            type="$(echo "$info" | awk '/^ProductType/ {print $2; exit}')"
-            ecid="$(echo "$info" | awk '/^UniqueChipID/ {print $2; exit}')"
-            model="$(echo "$info" | awk '/^HardwareModel/ {print $2; exit}')"
-            echo "${type:-Unknown}|Normal|$ecid|$udid|$model"
-        done < <(device_get_connected_udids)
-    else
-        info="$($ideviceinfo -s 2>/dev/null)"
-        [[ -z $info ]] && info="$($ideviceinfo 2>/dev/null)"
-        if [[ -n $info ]]; then
-            udid="$(echo "$info" | awk '/^UniqueDeviceID/ {print $2; exit}')"
-            if [[ -n $udid ]]; then
-                type="$(echo "$info" | awk '/^ProductType/ {print $2; exit}')"
-                ecid="$(echo "$info" | awk '/^UniqueChipID/ {print $2; exit}')"
-                model="$(echo "$info" | awk '/^HardwareModel/ {print $2; exit}')"
-                echo "${type:-Unknown}|Normal|$ecid|$udid|$model"
-            fi
-        fi
-    fi
+    while IFS= read -r udid; do
+        [[ -n $udid ]] || continue
+        info="$($ideviceinfo --udid "$udid" -s 2>/dev/null)"
+        [[ -z $info ]] && info="$($ideviceinfo --udid "$udid" 2>/dev/null)"
+        [[ -n $info ]] || continue
+        type="$(echo "$info" | awk '/^ProductType/ {print $2; exit}')"
+        ecid="$(echo "$info" | awk '/^UniqueChipID/ {print $2; exit}')"
+        model="$(echo "$info" | awk '/^HardwareModel/ {print $2; exit}')"
+        [[ -z $type ]] && type="$(device_type_from_model "$model")"
+        [[ -z $model ]] && model="$(device_model_from_type "$type")"
+        echo "${type:-Unknown}|Normal|$ecid|$udid|$model"
+    done < <(device_get_connected_udids)
 }
 
 device_get_recovery_candidates() {
     local type mode ecid model display_name mode_lower
-    [[ -x "$dir/idevicecheck" ]] || return 0
     while IFS='|' read -r type mode ecid model display_name; do
         [[ -n $ecid ]] || continue
         mode_lower="$(echo "$mode" | tr '[:upper:]' '[:lower:]')"
@@ -1248,11 +1466,12 @@ device_get_recovery_candidates() {
             restore  ) mode="Restore";;
             ""       ) mode="Unknown";;
         esac
+        [[ -z $type ]] && type="$(device_type_from_model "$model")"
         [[ -z $type ]] && type="$model"
         [[ -z $type ]] && type="$display_name"
         [[ -z $type ]] && type="Unknown"
         echo "${type}|${mode}|${ecid}||${model}"
-    done < <("$dir/idevicecheck" 2>/dev/null | $jq -r '.[]? | select((.status // "connected") == "connected") | [(.product_type // ""), (.mode // ""), ((.ecid // "") | tostring), (.hardware_model // ""), (.display_name // "")] | join("|")' 2>/dev/null)
+    done < <("$dir/irecoverycheck" 2>/dev/null | $jq -r '.[]? | select((.status // "connected") == "connected") | [(.product_type // ""), (.mode // ""), ((.ecid // "") | tostring), (.hardware_model // ""), (.display_name // "")] | join("|")' 2>/dev/null)
 }
 
 device_get_candidates() {
@@ -1295,35 +1514,17 @@ device_get_udid_from_ecid() {
     local ecid="$1"
     local udid
     local chip_id
-    local found_udid
     [[ -n $ecid ]] || return 1
 
-    if [[ -x "$dir/idevice_id" ]]; then
-        while IFS= read -r udid; do
-            [[ -n $udid ]] || continue
-            found_udid=1
-            chip_id="$($ideviceinfo --udid "$udid" -s -k UniqueChipID 2>/dev/null)"
-            [[ -z $chip_id ]] && chip_id="$($ideviceinfo --udid "$udid" -k UniqueChipID 2>/dev/null)"
-            if [[ $chip_id == "$ecid" ]]; then
-                echo "$udid"
-                return 0
-            fi
-        done < <(device_get_connected_udids)
-    fi
-
-    # fallback for when idevice_id is unavailable or lists no devices
-    if [[ -z $found_udid ]]; then
-        chip_id="$($ideviceinfo -s -k UniqueChipID 2>/dev/null)"
-        [[ -z $chip_id ]] && chip_id="$($ideviceinfo -k UniqueChipID 2>/dev/null)"
+    while IFS= read -r udid; do
+        [[ -n $udid ]] || continue
+        chip_id="$($ideviceinfo --udid "$udid" -s -k UniqueChipID 2>/dev/null)"
+        [[ -z $chip_id ]] && chip_id="$($ideviceinfo --udid "$udid" -k UniqueChipID 2>/dev/null)"
         if [[ $chip_id == "$ecid" ]]; then
-            udid="$($ideviceinfo -s -k UniqueDeviceID 2>/dev/null)"
-            [[ -z $udid ]] && udid="$($ideviceinfo -k UniqueDeviceID 2>/dev/null)"
-            if [[ -n $udid ]]; then
-                echo "$udid"
-                return 0
-            fi
+            echo "$udid"
+            return 0
         fi
-    fi
+    done < <(device_get_connected_udids)
     return 1
 }
 
@@ -1609,233 +1810,12 @@ device_get_info() {
         device_model="k93"
     fi
     # device_model fallback/failsafe (this will be up to checkm8/a12/a13 devices only)
-    case $device_model in
-        k66  ) device_type="AppleTV2,1";;
-        j33  ) device_type="AppleTV3,1";;
-        j33i ) device_type="AppleTV3,2";;
-        j42d ) device_type="AppleTV5,3";;
-        k48  ) device_type="iPad1,1";;
-        k93  ) device_type="iPad2,1";;
-        k94  ) device_type="iPad2,2";;
-        k95  ) device_type="iPad2,3";;
-        k93a ) device_type="iPad2,4";;
-        p105 ) device_type="iPad2,5";;
-        p106 ) device_type="iPad2,6";;
-        p107 ) device_type="iPad2,7";;
-        j1   ) device_type="iPad3,1";;
-        j2   ) device_type="iPad3,2";;
-        j2a  ) device_type="iPad3,3";;
-        p101 ) device_type="iPad3,4";;
-        p102 ) device_type="iPad3,5";;
-        p103 ) device_type="iPad3,6";;
-        j71  ) device_type="iPad4,1";;
-        j72  ) device_type="iPad4,2";;
-        j73  ) device_type="iPad4,3";;
-        j85  ) device_type="iPad4,4";;
-        j86  ) device_type="iPad4,5";;
-        j87  ) device_type="iPad4,6";;
-        j85m ) device_type="iPad4,7";;
-        j86m ) device_type="iPad4,8";;
-        j87m ) device_type="iPad4,9";;
-        j96  ) device_type="iPad5,1";;
-        j97  ) device_type="iPad5,2";;
-        j81  ) device_type="iPad5,3";;
-        j82  ) device_type="iPad5,4";;
-        j127 ) device_type="iPad6,3";;
-        j128 ) device_type="iPad6,4";;
-        j98a ) device_type="iPad6,7";;
-        j99a ) device_type="iPad6,8";;
-        j71s ) device_type="iPad6,11";;
-        j71t ) device_type="iPad6,11";;
-        j72s ) device_type="iPad6,12";;
-        j72t ) device_type="iPad6,12";;
-        j120 ) device_type="iPad7,1";;
-        j121 ) device_type="iPad7,2";;
-        j207 ) device_type="iPad7,3";;
-        j208 ) device_type="iPad7,4";;
-        j71b ) device_type="iPad7,5";;
-        j72b ) device_type="iPad7,6";;
-        j171 ) device_type="iPad7,11";;
-        j172 ) device_type="iPad7,12";;
-        j317 ) device_type="iPad8,1";;
-        j317x) device_type="iPad8,2";;
-        j318 ) device_type="iPad8,3";;
-        j318x) device_type="iPad8,4";;
-        j320 ) device_type="iPad8,5";;
-        j320x) device_type="iPad8,6";;
-        j321 ) device_type="iPad8,7";;
-        j321x) device_type="iPad8,8";;
-        j417 ) device_type="iPad8,9";;
-        j418 ) device_type="iPad8,10";;
-        j420 ) device_type="iPad8,11";;
-        j421 ) device_type="iPad8,12";;
-        j210 ) device_type="iPad11,1";;
-        j211 ) device_type="iPad11,2";;
-        j217 ) device_type="iPad11,3";;
-        j218 ) device_type="iPad11,4";;
-        j171a) device_type="iPad11,6";;
-        j172a) device_type="iPad11,7";;
-        j181 ) device_type="iPad12,1";;
-        j182 ) device_type="iPad12,2";;
-        m68  ) device_type="iPhone1,1";;
-        n82  ) device_type="iPhone1,2";;
-        n88  ) device_type="iPhone2,1";;
-        n90  ) device_type="iPhone3,1";;
-        n90b ) device_type="iPhone3,2";;
-        n92  ) device_type="iPhone3,3";;
-        n94  ) device_type="iPhone4,1";;
-        n41  ) device_type="iPhone5,1";;
-        n42  ) device_type="iPhone5,2";;
-        n48  ) device_type="iPhone5,3";;
-        n49  ) device_type="iPhone5,4";;
-        n51  ) device_type="iPhone6,1";;
-        n53  ) device_type="iPhone6,2";;
-        n56  ) device_type="iPhone7,1";;
-        n61  ) device_type="iPhone7,2";;
-        n71  ) device_type="iPhone8,1";;
-        n71m ) device_type="iPhone8,1";;
-        n66  ) device_type="iPhone8,2";;
-        n66m ) device_type="iPhone8,2";;
-        n69  ) device_type="iPhone8,4";;
-        n69u ) device_type="iPhone8,4";;
-        d10  ) device_type="iPhone9,1";;
-        d11  ) device_type="iPhone9,2";;
-        d101 ) device_type="iPhone9,3";;
-        d111 ) device_type="iPhone9,4";;
-        d20  ) device_type="iPhone10,1";;
-        d21  ) device_type="iPhone10,2";;
-        d22  ) device_type="iPhone10,3";;
-        d201 ) device_type="iPhone10,4";;
-        d211 ) device_type="iPhone10,5";;
-        d221 ) device_type="iPhone10,6";;
-        d321 ) device_type="iPhone11,2";;
-        d331 ) device_type="iPhone11,4";;
-        d331p) device_type="iPhone11,6";;
-        n841 ) device_type="iPhone11,8";;
-        n104 ) device_type="iPhone12,1";;
-        d421 ) device_type="iPhone12,3";;
-        d431 ) device_type="iPhone12,5";;
-        d79  ) device_type="iPhone12,8";;
-        n45  ) device_type="iPod1,1";;
-        n72  ) device_type="iPod2,1";;
-        n18  ) device_type="iPod3,1";;
-        n81  ) device_type="iPod4,1";;
-        n78  ) device_type="iPod5,1";;
-        n102 ) device_type="iPod7,1";;
-        n112 ) device_type="iPod9,1";;
-    esac
+    local mapped_type="$(device_type_from_model "$device_model")"
+    [[ -n $mapped_type ]] && device_type="$mapped_type"
     device_type_lower="$(echo "$device_type" | tr '[:upper:]' '[:lower:]')"
     # device_model fallback/failsafe
-    case $device_type in
-        AppleTV2,1 ) device_model="k66";;
-        AppleTV3,1 ) device_model="j33";;
-        AppleTV3,2 ) device_model="j33i";;
-        AppleTV5,3 ) device_model="j42d";;
-        iPad1,1  ) device_model="k48";;
-        iPad2,1  ) device_model="k93";;
-        iPad2,2  ) device_model="k94";;
-        iPad2,3  ) device_model="k95";;
-        iPad2,4  ) device_model="k93a";;
-        iPad2,5  ) device_model="p105";;
-        iPad2,6  ) device_model="p106";;
-        iPad2,7  ) device_model="p107";;
-        iPad3,1  ) device_model="j1";;
-        iPad3,2  ) device_model="j2";;
-        iPad3,3  ) device_model="j2a";;
-        iPad3,4  ) device_model="p101";;
-        iPad3,5  ) device_model="p102";;
-        iPad3,6  ) device_model="p103";;
-        iPad4,1  ) device_model="j71";;
-        iPad4,2  ) device_model="j72";;
-        iPad4,3  ) device_model="j73";;
-        iPad4,4  ) device_model="j85";;
-        iPad4,5  ) device_model="j86";;
-        iPad4,6  ) device_model="j87";;
-        iPad4,7  ) device_model="j85m";;
-        iPad4,8  ) device_model="j86m";;
-        iPad4,9  ) device_model="j87m";;
-        iPad5,1  ) device_model="j96";;
-        iPad5,2  ) device_model="j97";;
-        iPad5,3  ) device_model="j81";;
-        iPad5,4  ) device_model="j82";;
-        iPad6,3  ) device_model="j127";;
-        iPad6,4  ) device_model="j128";;
-        iPad6,7  ) device_model="j98a";;
-        iPad6,8  ) device_model="j99a";;
-        #iPad6,11 ) device_model="j71s";;
-        #iPad6,12 ) device_model="j72s";;
-        iPad7,1  ) device_model="j120";;
-        iPad7,2  ) device_model="j121";;
-        iPad7,3  ) device_model="j207";;
-        iPad7,4  ) device_model="j208";;
-        iPad7,5  ) device_model="j71b";;
-        iPad7,6  ) device_model="j72b";;
-        iPad7,11 ) device_model="j171";;
-        iPad7,12 ) device_model="j172";;
-        iPad8,1  ) device_model="j317";;
-        iPad8,2  ) device_model="j317x";;
-        iPad8,3  ) device_model="j318";;
-        iPad8,4  ) device_model="j318x";;
-        iPad8,5  ) device_model="j320";;
-        iPad8,6  ) device_model="j320x";;
-        iPad8,7  ) device_model="j321";;
-        iPad8,8  ) device_model="j321x";;
-        iPad8,9  ) device_model="j417";;
-        iPad8,10 ) device_model="j418";;
-        iPad8,11 ) device_model="j420";;
-        iPad8,12 ) device_model="j421";;
-        iPad11,1 ) device_model="j210";;
-        iPad11,2 ) device_model="j211";;
-        iPad11,3 ) device_model="j217";;
-        iPad11,4 ) device_model="j218";;
-        iPad11,6 ) device_model="j171a";;
-        iPad11,7 ) device_model="j172a";;
-        iPad12,1 ) device_model="j181";;
-        iPad12,2 ) device_model="j182";;
-        iPhone1,1) device_model="m68";;
-        iPhone1,2) device_model="n82";;
-        iPhone2,1) device_model="n88";;
-        iPhone3,1) device_model="n90";;
-        iPhone3,2) device_model="n90b";;
-        iPhone3,3) device_model="n92";;
-        iPhone4,1) device_model="n94";;
-        iPhone5,1) device_model="n41";;
-        iPhone5,2) device_model="n42";;
-        iPhone5,3) device_model="n48";;
-        iPhone5,4) device_model="n49";;
-        iPhone6,1) device_model="n51";;
-        iPhone6,2) device_model="n53";;
-        iPhone7,1) device_model="n56";;
-        iPhone7,2) device_model="n61";;
-        #iPhone8,1) device_model="n71";;
-        #iPhone8,2) device_model="n66";;
-        #iPhone8,4) device_model="n69";;
-        iPhone9,1) device_model="d10";;
-        iPhone9,2) device_model="d11";;
-        iPhone9,3) device_model="d101";;
-        iPhone9,4) device_model="d111";;
-        iPhone10,1) device_model="d20";;
-        iPhone10,2) device_model="d21";;
-        iPhone10,3) device_model="d22";;
-        iPhone10,4) device_model="d201";;
-        iPhone10,5) device_model="d211";;
-        iPhone10,6) device_model="d221";;
-        iPhone11,2) device_model="d321";;
-        iPhone11,4) device_model="d331";;
-        iPhone11,6) device_model="d331p";;
-        iPhone11,8) device_model="n841";;
-        iPhone12,1) device_model="n104";;
-        iPhone12,3) device_model="d421";;
-        iPhone12,5) device_model="d431";;
-        iPhone12,8) device_model="d79";;
-        iPod1,1 ) device_model="n45";;
-        iPod2,1 ) device_model="n72";;
-        iPod3,1 ) device_model="n18";;
-        iPod4,1 ) device_model="n81";;
-        iPod5,1 ) device_model="n78";;
-        iPod7,1 ) device_model="n102";;
-        iPod9,1 ) device_model="n112";;
-    esac
+    local mapped_model="$(device_model_from_type "$device_type")"
+    [[ -n $mapped_model ]] && device_model="$mapped_model"
 
     if [[ $device_mode == "Normal" && -z $device_model ]] &&
        [[ $device_type == "iPhone8,"* || $device_type == "iPad6,1"* ]]; then
