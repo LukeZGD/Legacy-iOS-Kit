@@ -521,7 +521,6 @@ set_tool_paths() {
             #(while true; do $sudo true; sleep 60; done) &
             sudoloop_pid=$!
             futurerestore="$sudo LD_LIBRARY_PATH=$LD_LIBRARY_PATH "
-            gaster="$sudo "
             idevicerestore="$sudo LD_LIBRARY_PATH=$LD_LIBRARY_PATH "
             irecovery="$sudo "
             pwnagetool="$sudo "
@@ -651,7 +650,6 @@ set_tool_paths() {
     aria2c+=" --no-conf --download-result=hide"
     curl="$(command -v curl)"
     futurerestore+="$dir/futurerestore"
-    gaster+="$dir/gaster"
     ideviceactivation+="$dir/ideviceactivation"
     idevicediagnostics+="$dir/idevicediagnostics"
     ideviceinfo="$dir/ideviceinfo"
@@ -2453,7 +2451,6 @@ device_enter_mode() {
         "pwnDFU" )
             local irec_pwned
             local tool_pwned
-            local tool
             local device_proc=$device_proc
             case $device_type in
                 AppleTV2,1 ) device_proc=4;;
@@ -2549,27 +2546,15 @@ device_enter_mode() {
 
             device_enter_mode DFU
 
-            tool="pwnagetool"
-            if [[ $device_proc == 10 ]]; then
-                tool="gaster"
-            fi
-
             if [[ $platform == "linux" ]]; then
                 log "CPU: $platform_cpu"
                 print "* Include this in your log/screenshot for pwning assistance if needed."
             fi
 
-            log "Placing device to pwnDFU mode using $tool"
+            log "Placing device to pwnDFU mode using pwnagetool"
             print "* If pwning fails and gets stuck, you can press Ctrl+C to cancel, then re-enter DFU and retry."
-            if [[ $tool == "gaster" ]]; then
-                $gaster pwn
-                tool_pwned=$?
-                log "gaster reset"
-                $gaster reset
-            else
-                $pwnagetool -p
-                tool_pwned=$?
-            fi
+            $pwnagetool -p
+            tool_pwned=$?
 
             log "Checking for device"
             local idi_output="$($irecovery -q)"
