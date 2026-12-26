@@ -2085,8 +2085,15 @@ device_dfuhelper() {
         rec=""
     fi
 
-    if [[ $device_mode == "DFU" && $mode != "device_dfuhelper" ]]; then
-        log "Device is already in DFU mode"
+    target_code=1
+    mode_name="DFU"
+    if [[ $device_proc == 1 ]]; then
+        target_code=3
+        mode_name="WTF"
+    fi
+
+    if [[ $device_mode == "$mode_name" && $mode != "device_dfuhelper" ]]; then
+        log "Device is already in $mode_name mode"
         return
     fi
 
@@ -2121,41 +2128,50 @@ device_dfuhelper() {
         exit
     fi
 
-    # Helper function: handles countdown display, polling, and detection
+    # Check whether the device has entered the target mode
+    _check_target() {
+        local status
+        device_find_all "$arg1"
+        status=$?
+        if [[ $status == $target_code ]]; then
+            log "Found device in $mode_name mode."
+            device_mode="$mode_name"
+            found_dfu=1
+            return 0
+        fi
+        return 1
+    }
+
+    # Countdown with continuous target mode detection
     _step() {
         local count=$1 poll=${2:-1} i
         for (( i=count; i>0; i-- )); do
             echo -n "$i "
-            if [[ $poll == 1 ]]; then
-                device_find_all "$arg1"
-                if [[ $? == $target_code ]]; then
-                    echo -e "\n$(log "Found device in $mode_name mode.")"
-                    device_mode="$mode_name"
-                    found_dfu=1
-                    return 0
-                fi
+            if [[ $poll == 1 ]] && _check_target; then
+                echo
+                return 0
             fi
             sleep 1
         done
+
+        # Check once more after the final second
+        if [[ $poll == 1 ]] && _check_target; then
+            echo
+            return 0
+        fi
         return 1
     }
 
     while true; do
         found_dfu=0
         use_legacy=0
-        target_code=1
-        mode_name="DFU"
-        if [[ $device_proc == 1 ]]; then
-            target_code=3
-            mode_name="WTF"
-        fi
 
         print "* Get ready..."
         device_mode="$($irecovery -q 2>/dev/null | awk '/^MODE:/ {print $2}')"
+
         if [[ $device_mode == "$mode_name" && $mode != "device_dfuhelper" ]]; then
             log "Found device in $mode_name mode."
-            unset -f _step
-            return
+            break
         elif [[ -n $device_mode ]]; then
             for i in {3..1}; do
                 echo -n "$i "
@@ -2171,7 +2187,7 @@ device_dfuhelper() {
                 _step $sec && break
 
                 echo -e "\n$(print "* Release TOP button and keep holding HOME button.")"
-                _step 15
+                _step 15 && break
                 echo
             ;;
 
@@ -2193,7 +2209,7 @@ device_dfuhelper() {
                     done
 
                     echo -e "\n$(print "* Release $top button and keep holding VOL DOWN button.")"
-                    _step 8
+                    _step 8 && break
                     echo
 
                 else
@@ -2209,7 +2225,7 @@ device_dfuhelper() {
                     _step 5 && break
 
                     echo -e "\n$(print "* Release $top button and keep holding VOL DOWN button.")"
-                    _step 8
+                    _step 8 && break
                     echo
                 fi
             ;;
@@ -2236,34 +2252,37 @@ device_dfuhelper() {
             _step $sec && break
 
             echo -e "\n$(print "* Release $top button and keep holding $home button.")"
-            _step 8
+            _step 8 && break
             echo
         fi
 
-        # Early return if device was found during countdown
-        if [[ $found_dfu == 1 ]]; then
-            unset -f _step
-            return
-        fi
+        # Final target mode verification
+        _check_target && break
+        device_find_mode "$mode_name" 3 && break
 
-        # Final mode verification check
-        device_find_mode "$mode_name" 3
-        if [[ $? == 0 ]]; then
-            unset -f _step
-            return
-        fi
+        # Target mode detection failed - prompt retry
+        warn "Failed to detect $mode_name mode."
+        print "* If you are having issues with entering $mode_name mode, check if DFU IPSW is an option for you."
+        print "* For more details, go to: https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Restore-Downgrade"
+        echo
 
-        # DFU check failed - prompt retry
-        select_yesno "Failed to detect DFU mode. Would you like to retry?" 1
+        select_yesno "Failed to detect $mode_name mode. Would you like to retry?" 1
         if [[ $? != 1 ]]; then
             if [[ -z $1 && $device_mode == "Recovery" ]]; then
                 log "Attempting to exit Recovery mode."
                 $irecovery -n
             fi
-            unset -f _step
-            exit
+            break
         fi
     done
+
+    unset -f _check_target _step
+
+    # Return if target mode was detected; otherwise exit after user declines retry
+    if [[ $found_dfu == 1 || $device_mode == "$mode_name" ]]; then
+        return 0
+    fi
+    exit
 }
 
 device_enter_mode() {
