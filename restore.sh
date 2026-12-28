@@ -9,6 +9,8 @@ sundance="../saved/SundanceInH2A"
 ipsw_marker="lik_metadata.txt" # read by Restore Custom IPSW
 ipsw_marker_vars=(device_base_vers device_target_powder device_target_tethered device_target_other device_type_special
                   ipsw_jailbreak ipsw_gasgauge_patch)
+ipsw_install_cydia=1
+ipsw_install_melder=1
 ssh_port=6414
 system_partition_add=500
 # ipsw_24o=1 # for testing only
@@ -151,14 +153,18 @@ For 32-bit devices compatible with restores/downgrades (see README):
     --dead-bb                 Disable bbupdate completely without dumping/stitching baseband
     --disable-actrec          Disable dumping/stitching activation records
     --disable-bbupdate        Disable bbupdate and enable dumping/stitching baseband
-    --enable-stashing         Enable Cydia stashing
-    --ipsw-hacktivate         Enable hacktivation for creating IPSW (iPhone 2G/3G/3GS only)
-    --ipsw-verbose            Enable verbose boot option (3GS and powdersn0w only)
-    --jailbreak               Enable jailbreak option
+    --ipsw-debs=<0/1>         Disable/Enable Install additional DEB Packages for IPSW
+    --ipsw-debs-path=<path>   Specify DEB folder path for IPSW
+    --ipsw-hacktivate=<0/1>   Disable/Enable Hacktivate Option for IPSW
+    --ipsw-jailbreak=<0/1>    Disable/Enable Jailbreak Option for IPSW
+    --ipsw-melder=<0/1>       Disable/Enable Install Melder for IPSW
+    --ipsw-memory=<0/1>       Disable/Enable Memory Option for IPSW
+    --ipsw-openssh=<0/1>      Disable/Enable Install OpenSSH for IPSW
+    --ipsw-stashing=<0/1>     Disable/Enable Cydia Stashing for IPSW
+    --ipsw-verbose=<0/1>      Disable/Enable Verbose Boot for IPSW (3GS and powdersn0w only)
     --just-boot               Tether boot the device (requires --build-id)
     --multipatch              Enable multipatch to get past "gas gauge" error (aka error 29 in iTunes)
                               This patch also attempts to get past "invalid ticket" error
-    --memory                  Enable memory option for creating IPSW
     --pwned-dfu               Assume that device is in pwned DFU mode
     --pwned-recovery          Assume that device is in pwned recovery mode (experimental)
     --ra1n-timeout=<value>    Set RA1N_ABORT_TIMEOUT for litera1n A6(X) (recommended: 1000000)
@@ -284,7 +290,11 @@ select_option() {
     trap "cursor_blink_on; stty echo; printf '\n'; exit" 2
     cursor_blink_off
 
-    local selected=0
+    local selected=${menu_keep_selection:-0}
+    menu_keep_selection=
+    if (( selected < 0 || selected >= $# )); then
+        selected=0
+    fi
     while true; do
         # print options by overwriting the last lines
         local idx=0
@@ -648,7 +658,7 @@ set_tool_paths() {
 
     aria2c="$(command -v aria2c)"
     [[ -z $aria2c ]] && aria2c="$dir/aria2c"
-    aria2c+=" --no-conf --download-result=hide"
+    aria2c+=" --no-conf --download-result=hide --timeout=15 --connect-timeout=15"
     curl="$(command -v curl)"
     futurerestore+="$dir/futurerestore"
     ideviceactivation+="$dir/ideviceactivation"
@@ -3262,7 +3272,428 @@ ipsw_nojailbreak_message() {
     echo
 }
 
+ipsw_preference_menu() {
+    local menu_items
+    local selected
+    local menu_keep_selection=0
+
+    while true; do
+        menu_items=()
+
+        if [[ $ipsw_can_toggle_jailbreak == 1 ]]; then
+            if [[ $ipsw_jailbreak == 1 ]]; then
+                menu_items+=("[x] Jailbreak Option")
+            else
+                menu_items+=("[ ] Jailbreak Option")
+            fi
+        fi
+
+        if [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_hacktivate == 1 ]]; then
+            if [[ $ipsw_hacktivate == 1 ]]; then
+                menu_items+=("[x] Hacktivate Option")
+            else
+                menu_items+=("[ ] Hacktivate Option")
+            fi
+        fi
+
+        if [[ $ipsw_can_toggle_memory == 1 ]]; then
+            if [[ $ipsw_memory == 1 ]]; then
+                menu_items+=("[x] Memory Option")
+            else
+                menu_items+=("[ ] Memory Option")
+            fi
+        fi
+
+        if [[ $ipsw_can_toggle_verbose == 1 ]]; then
+            if [[ $ipsw_verbose == 1 ]]; then
+                menu_items+=("[x] Verbose Boot")
+            else
+                menu_items+=("[ ] Verbose Boot")
+            fi
+        fi
+
+        if [[ $ipsw_jailbreak == 1 ]]; then
+            # if [[ $ipsw_can_toggle_cydia == 1 ]]; then
+            #     if [[ $ipsw_install_cydia == 1 ]]; then
+            #         menu_items+=("[x] Install Cydia")
+            #     else
+            #         menu_items+=("[ ] Install Cydia")
+            #     fi
+            # fi
+
+            if [[ $ipsw_can_toggle_melder == 1 ]]; then
+                if [[ $ipsw_install_melder == 1 ]]; then
+                    menu_items+=("[x] Install Melder")
+                else
+                    menu_items+=("[ ] Install Melder")
+                fi
+            fi
+
+            if [[ $ipsw_can_toggle_openssh == 1 ]]; then
+                if [[ $ipsw_openssh == 1 ]]; then
+                    menu_items+=("[x] Install OpenSSH")
+                else
+                    menu_items+=("[ ] Install OpenSSH")
+                fi
+            fi
+        fi
+
+        if [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_stashing == 1 && $ipsw_install_cydia == 1 ]]; then
+            if [[ $ipsw_stashing == 1 ]]; then
+                menu_items+=("[x] Cydia Stashing")
+            else
+                menu_items+=("[ ] Cydia Stashing")
+            fi
+        fi
+
+        if [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_debs == 1 ]]; then
+            menu_items+=("Additional DEB Packages >")
+        fi
+        menu_items+=("Help / Option Descriptions" "(*) Continue")
+
+        menu_print_info
+
+        print "* Select the options you want to enable or disable:"
+        echo
+
+        input "Select an option:"
+        select_option "${menu_items[@]}"
+        menu_keep_selection=$?
+        selected="${menu_items[$menu_keep_selection]}"
+
+        case $selected in
+            "[x] Jailbreak Option"      ) ipsw_jailbreak=0;;
+            "[ ] Jailbreak Option"      ) ipsw_jailbreak=1;;
+            "[x] Hacktivate Option"     ) ipsw_hacktivate=;;
+            "[ ] Hacktivate Option"     ) ipsw_hacktivate=1;;
+            "[x] Memory Option"         ) ipsw_memory=0;;
+            "[ ] Memory Option"         ) ipsw_memory=1;;
+            "[x] Verbose Boot"          ) ipsw_verbose=0;;
+            "[ ] Verbose Boot"          ) ipsw_verbose=1;;
+            "[x] Cydia Stashing"        ) ipsw_stashing=;;
+            "[ ] Cydia Stashing"        ) ipsw_stashing=1;;
+            "[x] Install Cydia" )
+                if [[ $ipsw_install_melder != 1 ]]; then
+                    warn "At least one package manager must be enabled."
+                    pause
+                else
+                    ipsw_install_cydia=0
+                fi
+            ;;
+            "[ ] Install Cydia"  ) ipsw_install_cydia=1;;
+            "[x] Install Melder" )
+                if [[ $ipsw_install_cydia != 1 ]]; then
+                    warn "At least one package manager must be enabled."
+                    pause
+                else
+                    ipsw_install_melder=0
+                fi
+            ;;
+            "[ ] Install Melder" ) ipsw_install_melder=1;;
+            "[x] Install OpenSSH"        ) ipsw_openssh=0;;
+            "[ ] Install OpenSSH"        ) ipsw_openssh=1;;
+            "Additional DEB Packages >"  ) ipsw_debs_menu;;
+            "Help / Option Descriptions" ) ipsw_preference_help;;
+            "(*) Continue"               ) break;;
+        esac
+    done
+}
+
+ipsw_preference_apply() {
+    # Apply dependent options only when jailbreak is enabled.
+    if [[ $ipsw_jailbreak != 1 ]]; then
+        ipsw_hacktivate=
+        ipsw_stashing=
+        ipsw_install_cydia=0
+        ipsw_install_melder=0
+    fi
+
+    if [[ $ipsw_jailbreak == 1 && $ipsw_install_cydia != 1 && $ipsw_install_melder != 1 ]]; then
+        warn "At least one package manager must be enabled. Enabling both Cydia and Melder."
+        ipsw_install_cydia=1
+        ipsw_install_melder=1
+    fi
+
+    # Log the final preferences.
+    [[ $ipsw_can_toggle_jailbreak == 1 ]] && {
+        [[ $ipsw_jailbreak == 1 ]] && log "Jailbreak option enabled." ||
+            log "Jailbreak option disabled by user."
+    }
+
+    [[ $ipsw_can_toggle_hacktivate == 1 ]] && {
+        [[ $ipsw_hacktivate == 1 ]] && log "Hacktivate option enabled by user." ||
+            log "Hacktivate option disabled."
+    }
+
+    [[ $ipsw_can_toggle_memory == 1 ]] && {
+        [[ $ipsw_memory == 1 ]] && log "Memory option enabled." ||
+            log "Memory option disabled by user."
+    }
+
+    [[ $ipsw_can_toggle_verbose == 1 ]] && {
+        [[ $ipsw_verbose == 1 ]] && log "Verbose boot option enabled." ||
+            log "Verbose boot option disabled by user."
+    }
+
+    if [[ $ipsw_install_cydia != 1 && $ipsw_stashing == 1 ]]; then
+        warn "Cydia is required for stashing. Disabling stashing."
+        ipsw_stashing=
+    fi
+
+    [[ $ipsw_can_toggle_stashing == 1 ]] && {
+        [[ $ipsw_stashing == 1 ]] && log "Stashing option enabled by user." ||
+            log "Stashing disabled."
+    }
+
+    [[ $ipsw_install_cydia == 1 ]] && log "Cydia installation enabled." ||
+        log "Cydia installation disabled."
+
+    [[ $ipsw_install_melder == 1 ]] && log "Melder installation enabled." ||
+        log "Melder installation disabled."
+
+    if [[ $ipsw_jailbreak == 1 ]]; then
+        [[ $ipsw_openssh == 1 ]] && log "OpenSSH installation enabled." ||
+            log "OpenSSH installation disabled."
+    fi
+
+    if [[ $ipsw_install_debs == 1 ]] && ! ipsw_debs_validate; then
+        error "Invalid DEB folder: ${ipsw_debs_path:-None}" \
+              "* Make sure the folder exists and contains at least one .deb file."
+    elif [[ $ipsw_install_debs == 1 ]]; then
+        log "Installing additional DEB packages from: $ipsw_debs_path"
+    fi
+
+    if [[ $ipsw_hacktivate == 1 && -n $device_actrec ]]; then
+        log "Activation Records stitching disabled."
+        device_actrec=
+    fi
+}
+
+ipsw_preference_help() {
+    menu_print_info
+
+    print " > IPSW Options > Help"
+    print
+
+    if [[ $ipsw_can_toggle_jailbreak == 1 ]]; then
+        print "Jailbreak Option"
+        print "* Recommended setting: Enabled (Y) for jailbreak and Cydia/Melder to be pre-installed."
+        print "* Select this option if unsure."
+        echo
+    fi
+
+    if [[ $ipsw_can_toggle_hacktivate == 1 ]]; then
+        print "Hacktivate Option"
+        print "* When enabled, your device will be hacktivated on restore."
+        print "* Enable this option if you do not have a valid SIM card for activation."
+        print "* Disable this option if you have a working SIM card and want cellular services."
+        print "* Some devices may experience activation issues without hacktivation."
+        echo
+    fi
+
+    if [[ $ipsw_can_toggle_memory == 1 ]]; then
+        print "Memory Option"
+        print "* Uses system RAM during IPSW creation, which can speed up the process."
+        print "* Disable this option if your PC/Mac has less than 8 GB of RAM."
+        echo
+    fi
+
+    if [[ $ipsw_can_toggle_verbose == 1 ]]; then
+        print "Verbose Boot"
+        print "* When enabled, the device will have verbose boot on restore."
+        echo
+    fi
+
+    if [[ $ipsw_can_toggle_stashing == 1 ]]; then
+        print "Cydia Stashing"
+        print "* When enabled, Cydia will move some components to the data partition on its first run."
+        print "* This frees up more space on the system partition for installing tweaks."
+        print "* However, this process can be unstable and may lead to issues."
+        print "* Not recommended, as the system partition is already expanded by $system_partition_add MB."
+        echo
+    fi
+
+    print "Install Cydia / Melder"
+    print "* Installs the selected package manager(s) into the custom IPSW."
+    echo
+
+    if [[ $ipsw_can_toggle_openssh == 1 ]]; then
+        print "Install OpenSSH"
+        print "* Installs OpenSSH for SSH access to the device."
+        echo
+    fi
+
+    if [[ $ipsw_can_toggle_debs == 1 ]]; then
+        print "Additional DEB Packages"
+        print "* Installs additional DEB packages from a selected folder during restore."
+        echo
+    fi
+
+    pause
+}
+
+ipsw_debs_validate() {
+    local path="${1-$ipsw_debs_path}"
+    local deb
+
+    [[ -n $path && -d $path ]] || return 1
+    for deb in "$path"/*.deb; do
+        [[ -f $deb ]] && return 0
+    done
+    return 1
+}
+
+ipsw_debs_prepare() {
+    [[ $ipsw_install_debs == 1 ]] || return 0
+
+    if ! ipsw_debs_validate; then
+        error "Invalid DEB folder: ${ipsw_debs_path:-None}" \
+              "* Make sure the folder exists and contains at least one .deb file."
+    fi
+
+    log "Adding additional DEB packages from: $ipsw_debs_path"
+    local stage="ipsw_debs_stage"
+    local dest="$stage/private/var/root/Media/Cydia/AutoInstall"
+    local deb
+    rm -rf "$stage" ipsw_debs.tar
+    mkdir -p "$dest"
+    for deb in "$ipsw_debs_path"/*.deb; do
+        [[ -f $deb ]] || continue
+        cp "$deb" "$dest/" || error "Failed to copy DEB package: $deb"
+    done
+    tar -cf ipsw_debs.tar -C "$stage" . || error "Failed to create DEB package archive."
+    rm -rf "$stage"
+}
+
+ipsw_debs_send() {
+    local target="$1"
+    [[ $ipsw_install_debs == 1 ]] || return 0
+
+    if ! ipsw_debs_validate; then
+        error "Invalid DEB folder: ${ipsw_debs_path:-None}" \
+              "* Make sure the folder exists and contains at least one .deb file."
+    fi
+
+    log "Copying additional DEB packages to device: $target"
+    $ssh -p $ssh_port root@127.0.0.1 "mkdir -p \"$target\"" || error "Failed to create DEB installation folder on device."
+    local deb
+    for deb in "$ipsw_debs_path"/*.deb; do
+        [[ -f $deb ]] || continue
+        $scp -P $ssh_port "$deb" "root@127.0.0.1:$target/" || error "Failed to copy DEB package: $(basename "$deb")"
+    done
+}
+
+ipsw_debs_menu() {
+    local menu_items
+    local selected
+    local menu_keep_selection=0
+
+    while true; do
+        menu_items=()
+
+        if [[ $ipsw_install_debs == 1 ]]; then
+            menu_items+=("[x] Install all DEBs from folder")
+        else
+            menu_items+=("[ ] Install all DEBs from folder")
+        fi
+
+        menu_items+=("Select DEB Folder")
+        menu_items+=("Go Back")
+
+        menu_print_info
+
+        print " > IPSW Options > Additional DEB Packages"
+        print
+        print "* Install additional DEB packages during restore."
+        print "* Selected folder: ${ipsw_debs_path:-None}"
+        echo
+
+        input "Select an option:"
+        select_option "${menu_items[@]}"
+        menu_keep_selection=$?
+        selected="${menu_items[$menu_keep_selection]}"
+
+        case $selected in
+            "[x] Install all DEBs from folder" ) ipsw_install_debs=0;;
+            "[ ] Install all DEBs from folder" ) ipsw_install_debs=1;;
+            "Select DEB Folder" ) ipsw_debs_browse;;
+            "Go Back" )
+                if [[ $ipsw_install_debs == 1 ]] && ! ipsw_debs_validate; then
+                    warn "Please select a valid DEB folder containing .deb files first."
+                    pause
+                    continue
+                fi
+                break
+            ;;
+        esac
+    done
+}
+
+ipsw_debs_browse() {
+    local newpath
+
+    input "Select the folder containing your DEB packages."
+    menu_zenity_check
+
+    newpath="$($zenity --file-selection --directory --title="Select DEB folder" 2>/dev/null)"
+
+    [[ -z $newpath ]] && read -r -p "$(input "Enter path to DEB folder (or press Enter/Return or Ctrl+C to cancel): ")" newpath
+    [[ -z $newpath ]] && return
+
+    if [[ ! -d $newpath ]]; then
+        warn "Invalid folder: $newpath"
+        return
+    fi
+    if ! ipsw_debs_validate "$newpath"; then
+        warn "No .deb files found in folder: $newpath"
+        return
+    fi
+
+    ipsw_debs_path="$newpath"
+    log "DEB folder selected: $ipsw_debs_path"
+}
+
+ipsw_preference_reset() {
+    ipsw_configured_options=
+    [[ $ipsw_cli_gasgauge == 1 ]] || ipsw_gasgauge_patch=
+    ipsw_nskip=
+    ipsw_nskip_latest=
+    ipsw_canjailbreak=
+    ipsw_canmemory=
+    ipsw_canverbose=
+    ipsw_can_toggle_jailbreak=
+    ipsw_can_toggle_hacktivate=
+    ipsw_can_toggle_memory=
+    ipsw_can_toggle_verbose=
+    ipsw_can_toggle_stashing=
+    ipsw_can_toggle_cydia=
+    ipsw_can_toggle_melder=
+    ipsw_can_toggle_openssh=
+    ipsw_can_toggle_debs=
+
+    [[ $ipsw_cli_jailbreak == 1 ]] || ipsw_jailbreak=
+    [[ $ipsw_cli_hacktivate == 1 ]] || ipsw_hacktivate=
+    [[ $ipsw_cli_memory == 1 ]] || ipsw_memory=
+    [[ $ipsw_cli_verbose == 1 ]] || ipsw_verbose=
+    [[ $ipsw_cli_stashing == 1 ]] || ipsw_stashing=
+    [[ $ipsw_cli_cydia == 1 ]] || ipsw_install_cydia=1
+    [[ $ipsw_cli_melder == 1 ]] || ipsw_install_melder=1
+    [[ $ipsw_cli_openssh == 1 ]] || ipsw_openssh=1
+    [[ $ipsw_cli_debs == 1 ]] || ipsw_install_debs=
+    [[ $ipsw_cli_debs_path == 1 ]] || ipsw_debs_path=
+}
+
 ipsw_preference_set() {
+    local ipsw_can_toggle_jailbreak
+    local ipsw_can_toggle_hacktivate
+    local ipsw_can_toggle_memory
+    local ipsw_can_toggle_verbose
+    local ipsw_can_toggle_stashing
+    local ipsw_can_toggle_cydia
+    local ipsw_can_toggle_melder
+    local ipsw_can_toggle_openssh
+    local ipsw_can_toggle_debs
+
     # sets ipsw variables: ipsw_jailbreak, ipsw_memory, ipsw_verbose
     case $device_latest_vers in
         [876543]* ) ipsw_canjailbreak=1;;
@@ -3374,45 +3805,21 @@ ipsw_preference_set() {
 
     if [[ $ipsw_fourthree == 1 ]]; then
         ipsw_jailbreak=1
-    elif [[ $ipsw_jailbreak == 1 && $jbpowder != 1 ]]; then
-        warn "Jailbreak flag detected, jailbreak option enabled by user."
-    elif [[ $ipsw_canjailbreak == 1 && -z $ipsw_jailbreak ]]; then
-        input "Jailbreak Option"
-        print "* Recommended setting: Enabled (Y) for jailbreak and Cydia/Melder to be pre-installed."
-        print "* Select this option if unsure."
-        select_yesno "Enable this option?" 1
-        if [[ $? != 1 ]]; then
-            ipsw_jailbreak=
-            log "Jailbreak option disabled by user."
-        else
-            ipsw_jailbreak=1
-            log "Jailbreak option enabled."
-        fi
-        echo
+    elif [[ $jbpowder == 1 ]]; then
+        :
+    elif [[ $ipsw_cli_jailbreak == 1 ]]; then
+        [[ $ipsw_configured_options != 1 && $ipsw_jailbreak == 1 ]] &&
+            warn "Jailbreak flag detected, jailbreak option enabled by user."
+    elif [[ $ipsw_canjailbreak == 1 ]]; then
+        ipsw_can_toggle_jailbreak=1
+        [[ -z $ipsw_jailbreak ]] && ipsw_jailbreak=1
     fi
 
-    if [[ $ipsw_jailbreak == 1 && -z $ipsw_hacktivate && $ipsw_canhacktivate == 1 ]]; then
-        input "Hacktivate Option"
-        print "* When enabled, your device will be hacktivated on restore."
-        print "* Enable this option if you do not have a valid SIM card for activation."
-        print "* Disable this option if you have a working SIM card and want cellular services."
-        print "* Some devices may experience activation issues without hacktivation."
-        print "* This option is disabled by default (N). Select this option if unsure."
-        select_yesno "Enable this option?" 0
-        if [[ $? != 0 ]]; then
-            log "Hacktivate option enabled by user."
-            ipsw_hacktivate=1
-            if [[ -n $device_actrec ]]; then
-                log "Activation Records stitching disabled."
-                device_actrec=
-            fi
-        else
-            log "Hacktivate option disabled."
-            ipsw_hacktivate=
-        fi
-        echo
+    if [[ $ipsw_canhacktivate == 1 && $ipsw_cli_hacktivate != 1 ]]; then
+        ipsw_can_toggle_hacktivate=1
     fi
 
+    ipsw_canmemory=
     case $device_type in
         iPhone2,1 | iPod2,1 ) ipsw_canmemory=1;;
         iPad[23],[23] ) ipsw_canmemory=1;;
@@ -3433,23 +3840,12 @@ ipsw_preference_set() {
         ipsw_canmemory=1
     fi
 
-    if [[ $ipsw_canmemory == 1 && -z $ipsw_memory ]]; then
-        input "Memory Option for creating custom IPSW"
-        print "* Recommended setting: Enabled (Y)"
-        print "* Enable this option to use system RAM during IPSW creation, which can speed up the process."
-        print "* Disable this option if your PC/Mac has less than 8 GB of RAM."
-        print "* Select this option if unsure."
-        select_yesno "Enable this option?" 1
-        if [[ $? != 1 ]]; then
-            log "Memory option disabled by user."
-            ipsw_memory=
-        else
-            log "Memory option enabled."
-            ipsw_memory=1
-        fi
-        echo
+    if [[ $ipsw_canmemory == 1 && $ipsw_cli_memory != 1 ]]; then
+        ipsw_can_toggle_memory=1
+        [[ -z $ipsw_memory ]] && ipsw_memory=1
     fi
 
+    ipsw_canverbose=
     if [[ $device_target_powder == 1 ]] ||
        [[ -n $device_type_special && $device_type == "iPod4,1" ]]; then
         ipsw_canverbose=1
@@ -3461,38 +3857,53 @@ ipsw_preference_set() {
         esac
     fi
 
-    if [[ $ipsw_canverbose == 1 && -z $ipsw_verbose ]]; then
-        input "Verbose Boot Option"
-        print "* When this option is enabled, the device will have verbose boot on restore."
-        print "* This option is enabled by default (Y). Select this option if unsure."
-        select_yesno "Enable this option?" 1
-        if [[ $? != 1 ]]; then
-            ipsw_verbose=
-            log "Verbose boot option disabled by user."
-        else
-            ipsw_verbose=1
-            log "Verbose boot option enabled."
-        fi
-        echo
+    if [[ $ipsw_canverbose == 1 && $ipsw_cli_verbose != 1 ]]; then
+        ipsw_can_toggle_verbose=1
+        [[ -z $ipsw_verbose ]] && ipsw_verbose=1
     fi
 
-    if [[ $ipsw_jailbreak == 1 && -z $ipsw_stashing ]]; then
-        input "Stashing to free up space on system partition"
-        print "* When enabled, Cydia will move some components to the data partition on its first run."
-        print "* This frees up more space on the system partition for installing tweaks."
-        print "* However, this process can be unstable and may lead to issues."
-        print "* Not recommended, as the system partition is already expanded by $system_partition_add MB."
-        print "* This option is disabled by default (N). Select this option if unsure."
-        select_yesno "Enable this option?" 0
-        if [[ $? != 0 ]]; then
-            log "Stashing option enabled by user."
-            ipsw_stashing=1
-        else
-            log "Stashing disabled."
-        fi
-        echo
+    if [[ $ipsw_cli_stashing != 1 ]]; then
+        ipsw_can_toggle_stashing=1
     fi
 
+    if [[ $ipsw_jailbreak == 1 ]]; then
+        if [[ $ipsw_cli_cydia != 1 && -z $ipsw_install_cydia ]]; then
+            ipsw_install_cydia=1
+        fi
+        if [[ $ipsw_cli_melder != 1 && -z $ipsw_install_melder ]]; then
+            ipsw_install_melder=1
+        fi
+    fi
+
+    if [[ $ipsw_cli_cydia != 1 ]]; then
+        ipsw_can_toggle_cydia=1
+    fi
+    if [[ $ipsw_cli_melder != 1 ]]; then
+        ipsw_can_toggle_melder=1
+    fi
+    if [[ $ipsw_cli_openssh != 1 ]]; then
+        ipsw_can_toggle_openssh=1
+        [[ -z $ipsw_openssh ]] && ipsw_openssh=1
+    fi
+
+    if [[ $ipsw_cli_debs != 1 ]]; then
+        ipsw_can_toggle_debs=1
+        [[ -z $ipsw_install_debs ]] && ipsw_install_debs=0
+    fi
+
+    if [[ $ipsw_can_toggle_jailbreak == 1 ]] ||
+       [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_hacktivate == 1 ]] ||
+       [[ $ipsw_can_toggle_memory == 1 ]] ||
+       [[ $ipsw_can_toggle_verbose == 1 ]] ||
+       [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_stashing == 1 && $ipsw_install_cydia == 1 ]] ||
+       [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_cydia == 1 ]] ||
+       [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_melder == 1 ]] ||
+       [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_openssh == 1 ]] ||
+       [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_debs == 1 ]]; then
+        ipsw_preference_menu
+    fi
+
+    ipsw_preference_apply
     ipsw_custom_set
 }
 
@@ -3883,8 +4294,12 @@ ipsw_prepare_jailbreak() {
             *       ) JBFiles+=("$jelbrek/fstab_rw.tar");;
         esac
         JBFiles+=("freeze.tar")
-        if (( target_vers_maj >= 3 )); then
+        if (( target_vers_maj >= 3 )) && [[ $ipsw_install_melder == 1 ]]; then
             JBFiles+=("$jelbrek/melder.tar")
+        fi
+        ipsw_debs_prepare
+        if [[ $ipsw_install_debs == 1 ]]; then
+            JBFiles+=("ipsw_debs.tar")
         fi
         if [[ $ipsw_stashing != 1 ]]; then
             JBFiles+=("$jelbrek/nostash.tar")
@@ -3905,6 +4320,9 @@ ipsw_prepare_jailbreak() {
         case $device_target_vers in
             [543].* ) JBFiles+=("$jelbrek/cydiasubstrate5.tar");;
         esac
+        if [[ $target_vers_maj == 3 && $ipsw_install_cydia == 1 ]]; then
+            JBFiles+=("$jelbrek/cydiahttpatch.tar")
+        fi
         if [[ $ipsw_openssh == 1 ]]; then
             cp $jelbrek/openssh.tar.gz $jelbrek/openssl.tar.gz .
             gzip -d openssh.tar.gz
@@ -4609,7 +5027,14 @@ ipsw_prepare_32bit() {
             4.*    ) JBFiles+=("$jelbrek/fstab_old.tar");;
             *      ) JBFiles+=("$jelbrek/fstab_rw.tar");;
         esac
-        JBFiles+=("freeze.tar" "$jelbrek/melder.tar")
+        JBFiles+=("freeze.tar")
+        if [[ $ipsw_install_melder == 1 ]]; then
+            JBFiles+=("$jelbrek/melder.tar")
+        fi
+        ipsw_debs_prepare
+        if [[ $ipsw_install_debs == 1 ]]; then
+            JBFiles+=("ipsw_debs.tar")
+        fi
         if [[ $ipsw_stashing != 1 ]]; then
             JBFiles+=("$jelbrek/nostash.tar")
         fi
@@ -5502,7 +5927,13 @@ ipsw_prepare_specialios7() {
         cp $jelbrek/freeze.tar.gz .
         gzip -d freeze.tar.gz
         "$dir/hfsplus" rootfs.dec untar freeze.tar
-        "$dir/hfsplus" rootfs.dec untar $jelbrek/melder.tar
+        if [[ $ipsw_install_melder == 1 ]]; then
+            "$dir/hfsplus" rootfs.dec untar $jelbrek/melder.tar
+        fi
+        ipsw_debs_prepare
+        if [[ $ipsw_install_debs == 1 ]]; then
+            "$dir/hfsplus" rootfs.dec untar ipsw_debs.tar
+        fi
         if [[ $ipsw_stashing != 1 ]]; then
             "$dir/hfsplus" rootfs.dec untar $jelbrek/nostash.tar
         fi
@@ -6102,7 +6533,13 @@ ipsw_prepare_ios4powder() {
         for i in {0..2}; do
             JBFiles[i]=$jelbrek/${JBFiles[$i]}
         done
-        JBFiles+=("$jelbrek/melder.tar")
+        if [[ $ipsw_install_melder == 1 ]]; then
+            JBFiles+=("$jelbrek/melder.tar")
+        fi
+        ipsw_debs_prepare
+        if [[ $ipsw_install_debs == 1 ]]; then
+            JBFiles+=("ipsw_debs.tar")
+        fi
         if [[ $ipsw_stashing != 1 ]]; then
             JBFiles+=("$jelbrek/nostash.tar")
         fi
@@ -6224,7 +6661,14 @@ ipsw_prepare_powder() {
         case $device_target_vers in
             5.* ) JBFiles+=("$jelbrek/cydiasubstrate5.tar");;
         esac
-        JBFiles+=("freeze.tar" "$jelbrek/melder.tar")
+        JBFiles+=("freeze.tar")
+        if [[ $ipsw_install_melder == 1 ]]; then
+            JBFiles+=("$jelbrek/melder.tar")
+        fi
+        ipsw_debs_prepare
+        if [[ $ipsw_install_debs == 1 ]]; then
+            JBFiles+=("ipsw_debs.tar")
+        fi
         case $device_target_vers in
             [98].* ) JBFiles+=("$jelbrek/fstab8.tar");;
             7.*    ) JBFiles+=("$jelbrek/fstab7.tar");;
@@ -8443,7 +8887,9 @@ device_ramdisk() {
             else
                 device_send_rdtar freeze.tar gz
             fi
-            device_send_rdtar melder.tar
+            if [[ $ipsw_install_melder == 1 ]]; then
+                device_send_rdtar melder.tar
+            fi
             if [[ $ipsw_stashing != 1 ]]; then
                 device_send_rdtar nostash.tar
             fi
@@ -8460,10 +8906,14 @@ device_ramdisk() {
             case $vers in
                 9.* ) device_send_rdtar launchctl.tar;;
             esac
+            if [[ $vers == 3.* && $ipsw_install_cydia == 1 ]]; then
+                device_send_rdtar cydiahttpatch.tar
+            fi
             case $vers in
                 [43].* ) :;;
                 * ) device_send_rdtar LukeZGD.tar;;
             esac
+            ipsw_debs_send "/mnt1/private/var/root/Media/Cydia/AutoInstall"
 
             # remove patcyh except for ios 8.3+ where it's required
             case $vers in
@@ -8853,12 +9303,17 @@ menu_ramdisk() {
                 if [[ $device_vers_maj == 9 ]]; then
                     cat $jelbrek/launchctl.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
                 fi
-                cat $jelbrek/melder.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xf - -C /mnt1"
-                cp $jelbrek/openssh.tar.gz $jelbrek/openssl.tar.gz .
-                gzip -d openssh.tar.gz
-                gzip -d openssl.tar.gz
-                cat openssh.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xf - -C /mnt1"
-                cat openssl.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xf - -C /mnt1"
+                if [[ $ipsw_install_melder == 1 ]]; then
+                    cat $jelbrek/melder.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xf - -C /mnt1"
+                fi
+                # ipsw_debs_send "/mnt2/root/Media/Cydia/AutoInstall" # would like this here but cant for now because of 64-bit data partition issues
+                if [[ $ipsw_openssh == 1 ]]; then
+                    cp $jelbrek/openssh.tar.gz $jelbrek/openssl.tar.gz .
+                    gzip -d openssh.tar.gz
+                    gzip -d openssl.tar.gz
+                    cat openssh.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xf - -C /mnt1"
+                    cat openssl.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xf - -C /mnt1"
+                fi
                 case $device_vers in
                     9.3.[45] ) :;;
                     9.[23]*  ) $scp -P $ssh_port $jelbrek/io.pangu93.loader.plist root@127.0.0.1:/mnt1/Library/LaunchDaemons;;
@@ -9249,7 +9704,7 @@ menu_print_info() {
     if [[ -n $device_disable_bbupdate ]]; then
         print "* For more details, go to: https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Baseband-Update"
     fi
-    if [[ $ipsw_jailbreak == 1 ]] && (( device_proc <= device_proc_32bit )); then
+    if [[ $ipsw_jailbreak == 1 && -z $mode ]] && (( device_proc <= device_proc_32bit )); then
         warn "Jailbreak flag detected. Jailbreak option enabled."
     fi
     if [[ $ipsw_skip_verify == 1 ]] && (( device_proc > device_proc_32bit )); then
@@ -9310,7 +9765,7 @@ menu_print_info() {
     if [[ $device_proc != 1 && $device_mode == "DFU" ]] && (( device_proc <= device_proc_32bit )); then
         print "* To get iOS version, go to: Misc Utilities -> Get iOS Version"
     fi
-    if [[ $device_proc != 1 || $device_type == "iPhone1,2" ]]; then
+    if [[ -n $device_ecid ]] && [[ $device_proc != 1 || $device_type == "iPhone1,2" ]]; then
         print "* ECID: $device_ecid"
     fi
     if [[ -n $device_pwnd ]]; then
@@ -10712,6 +11167,7 @@ menu_ipsw() {
             menu_items+=("Select Apple Logo" "Select Recovery Logo")
             echo
         fi
+        menu_items+=("Configure IPSW Options")
         if [[ $can_start == 1 ]]; then
             if [[ $device_target_vers == "$device_latest_vers" || $device_target_signed == 1 ]] &&
                [[ $device_mode != "none" && -z $2 ]]; then
@@ -10776,9 +11232,14 @@ menu_ipsw() {
             "Select Apple Logo" ) menu_logo_browse "boot";;
             "Select Recovery Logo" ) menu_logo_browse "recovery";;
             "Custom Bootargs" ) read -p "$(input 'Enter custom bootargs: ')" device_bootargs;;
+            "Configure IPSW Options" )
+                ipsw_preference_set
+                ipsw_configured_options=1
+            ;;
             "Go Back" )
                 back=1
 
+                ipsw_preference_reset
                 ipsw_24o=
                 ipsw_cancustomlogo=
                 ipsw_cancustomlogo2=
@@ -10875,7 +11336,7 @@ menu_ipsw_special() {
             ;;
             6.* ) print "* iOS 6 on touch 3/iPad 1 uses SundanceInH2A by NyanSatan: https://github.com/NyanSatan/SundanceInH2A";;
         esac
-        menu_items=("Select Target IPSW" "Select Base IPSW" "Download Target IPSW" "Download Base IPSW")
+        menu_items=("Select Target IPSW" "Select Base IPSW" "Download Target IPSW" "Download Base IPSW" "Configure IPSW Options")
         if [[ -n $ipsw_path && -n $ipsw_base_path ]]; then
             menu_items+=("$start")
         fi
@@ -10895,9 +11356,14 @@ menu_ipsw_special() {
             "Select Base IPSW" ) menu_ipsw_browse "base";;
             "Download Target IPSW" ) ipsw_download "../${device_type_special}_${device_target_vers}_${device_target_build}_Restore" special;;
             "Download Base IPSW" ) ipsw_download "../$ipsw_latest_path" latest;;
+            "Configure IPSW Options" )
+                ipsw_preference_set
+                ipsw_configured_options=1
+            ;;
             "Go Back" )
                 back=1
 
+                ipsw_preference_reset
                 ipsw_path=
                 ipsw_base_path=
                 device_type_special=
@@ -11463,6 +11929,7 @@ menu_flags() {
                 select_yesno "Do you want to enable the multipatch flag?" 0
                 if [[ $? != 0 ]]; then
                     ipsw_gasgauge_patch=1
+                    ipsw_cli_gasgauge=1
                     back=1
                 fi
             ;;
@@ -11996,41 +12463,45 @@ device_jailbreak_confirm() {
         return
     fi
 
-    if [[ $device_imei == "9900"* || $device_activationissue == 1 || $ipsw_canhacktivate == 1 ]] && (( device_vers_maj <= 7 )) &&
-       [[ $device_unactivated == 1 ]]; then
-        input "Hacktivate Option"
-        print "* When enabled, your device will be hacktivated on jailbreak."
-        print "* Enable this option if you do not have a valid SIM card for activation."
-        print "* Disable this option if you have a working SIM card and want cellular services."
-        print "* Some devices may experience activation issues without hacktivation."
-        print "* This option is disabled by default (N). Select this option if unsure."
-        select_yesno "Enable this option?" 0
-        if [[ $? != 0 ]]; then
-            log "Hacktivate option enabled by user."
-            ipsw_hacktivate=1
-        else
-            log "Hacktivate option disabled."
-            ipsw_hacktivate=
-        fi
-        echo
+    ipsw_jailbreak=1
+
+    ipsw_can_toggle_jailbreak=
+    ipsw_can_toggle_hacktivate=
+    ipsw_can_toggle_memory=
+    ipsw_can_toggle_verbose=
+    ipsw_can_toggle_stashing=
+    ipsw_can_toggle_cydia=
+    ipsw_can_toggle_melder=
+    ipsw_can_toggle_openssh=
+    ipsw_can_toggle_debs=
+
+    if [[ $ipsw_cli_hacktivate != 1 ]] &&
+       [[ $device_imei == "9900"* || $device_activationissue == 1 || $ipsw_canhacktivate == 1 ]] &&
+       (( device_vers_maj <= 7 )) && [[ $device_unactivated == 1 ]]; then
+        ipsw_can_toggle_hacktivate=1
+    fi
+    if [[ $ipsw_cli_stashing != 1 ]]; then
+        ipsw_can_toggle_stashing=1
+    fi
+    if [[ $ipsw_cli_melder != 1 ]]; then
+        ipsw_can_toggle_melder=1
+        [[ -z $ipsw_install_melder ]] && ipsw_install_melder=1
+    fi
+    if [[ $ipsw_cli_openssh != 1 ]]; then
+        ipsw_can_toggle_openssh=1
+        [[ -z $ipsw_openssh ]] && ipsw_openssh=1
+    fi
+    if [[ $ipsw_cli_debs != 1 ]]; then
+        ipsw_can_toggle_debs=1
+        [[ -z $ipsw_install_debs ]] && ipsw_install_debs=0
     fi
 
-    if [[ -z $ipsw_stashing ]]; then
-        input "Stashing to free up space on system partition"
-        print "* When enabled, Cydia will move some components to the data partition on its first run."
-        print "* This frees up more space on the system partition for installing tweaks."
-        print "* However, this process can be unstable and may lead to issues."
-        print "* Not recommended, as the system partition is already expanded by $system_partition_add MB."
-        print "* This option is disabled by default (N). Select this option if unsure."
-        select_yesno "Enable this option?" 0
-        if [[ $? != 0 ]]; then
-            log "Stashing option enabled by user."
-            ipsw_stashing=1
-        else
-            log "Stashing disabled."
-        fi
-        echo
+    if [[ $ipsw_can_toggle_hacktivate == 1 || $ipsw_can_toggle_stashing == 1 ||
+          $ipsw_can_toggle_melder == 1 || $ipsw_can_toggle_openssh == 1 ||
+          $ipsw_can_toggle_debs == 1 ]]; then
+        ipsw_preference_menu
     fi
+    ipsw_preference_apply
 
     mode="device_jailbreak"
 }
@@ -13466,6 +13937,19 @@ device_trollrestore() {
     "$(cd .. && pwd)/saved/$venv_name/bin/python3" $trollrestore/trollstore.py
 }
 
+ipsw_validate_toggle() {
+    local option="$1"
+    local value="$2"
+
+    case $value in
+        0|1 ) return 0;;
+        * )
+            error "Invalid value for $option: '$value'. Expected 0 or 1."
+            return 1
+        ;;
+    esac
+}
+
 main() {
     if [[ $debug_mode != 1 ]]; then
         clear
@@ -13545,13 +14029,13 @@ main() {
 
     case $mode in
         "custom-ipsw" )
-            ipsw_preference_set
+            [[ $ipsw_configured_options != 1 ]] && ipsw_preference_set
             restore_deviceprepare
             ipsw_prepare
             log "Done creating custom IPSW"
         ;;
         "downgrade" )
-            ipsw_preference_set
+            [[ $ipsw_configured_options != 1 ]] && ipsw_preference_set
             restore_deviceprepare
             ipsw_prepare
             restore_prepare
@@ -13628,15 +14112,70 @@ for i in "$@"; do
         "--dead-bb"         ) device_deadbb=1; device_disable_bbupdate=1;;
         "--disable-actrec"  ) device_disable_actrec=1;;
         "--disable-bbupdate") device_disable_bbupdate=1;;
-        "--enable-stashing" ) ipsw_stashing=1;;
-        "--ipsw-hacktivate" ) ipsw_hacktivate=1;;
-        "--ipsw-verbose"    ) ipsw_verbose=1;;
-        "--jailbreak"       ) ipsw_jailbreak=1;;
-        "--gasgauge-patch" | "--multipatch") ipsw_gasgauge_patch=1;;
-        "--memory"          ) ipsw_memory=1;;
+        "--gasgauge-patch" | "--multipatch") ipsw_gasgauge_patch=1; ipsw_cli_gasgauge=1;;
         "--pwned-dfu"       ) device_pwndfu=1;;
         "--pwned-recovery"  ) device_pwnrec=1;;
         "--ra1n-timeout="*  ) device_ra1n_timeout="${i#*=}";;
+
+        # toggle options (0 or 1)
+        # --ipsw-cydia=* )
+        #     value="${i#*=}"
+        #     ipsw_validate_toggle "--ipsw-cydia" "$value" || exit 1
+        #     [[ $value == 1 ]] && ipsw_install_cydia=1 || ipsw_install_cydia=
+        #     ipsw_cli_cydia=1
+        # ;;
+        --ipsw-debs=* )
+            value="${i#*=}"
+            ipsw_validate_toggle "--ipsw-debs" "$value" || exit 1
+            [[ $value == 1 ]] && ipsw_install_debs=1 || ipsw_install_debs=
+            ipsw_cli_debs=1
+        ;;
+        --ipsw-stashing=* )
+            value="${i#*=}"
+            ipsw_validate_toggle "--ipsw-stashing" "$value" || exit 1
+            [[ $value == 1 ]] && ipsw_stashing=1 || ipsw_stashing=
+            ipsw_cli_stashing=1
+        ;;
+        --ipsw-hacktivate=* )
+            value="${i#*=}"
+            ipsw_validate_toggle "--ipsw-hacktivate" "$value" || exit 1
+            [[ $value == 1 ]] && ipsw_hacktivate=1 || ipsw_hacktivate=
+            ipsw_cli_hacktivate=1
+        ;;
+        --ipsw-verbose=* )
+            value="${i#*=}"
+            ipsw_validate_toggle "--ipsw-verbose" "$value" || exit 1
+            [[ $value == 1 ]] && ipsw_verbose=1 || ipsw_verbose=
+            ipsw_cli_verbose=1
+        ;;
+        --ipsw-jailbreak=* )
+            value="${i#*=}"
+            ipsw_validate_toggle "--ipsw-jailbreak" "$value" || exit 1
+            [[ $value == 1 ]] && ipsw_jailbreak=1 || ipsw_jailbreak=
+            ipsw_cli_jailbreak=1
+        ;;
+        --ipsw-memory=* )
+            value="${i#*=}"
+            ipsw_validate_toggle "--ipsw-memory" "$value" || exit 1
+            [[ $value == 1 ]] && ipsw_memory=1 || ipsw_memory=
+            ipsw_cli_memory=1
+        ;;
+        --ipsw-melder=* )
+            value="${i#*=}"
+            ipsw_validate_toggle "--ipsw-melder" "$value" || exit 1
+            [[ $value == 1 ]] && ipsw_install_melder=1 || ipsw_install_melder=
+            ipsw_cli_melder=1
+        ;;
+        --ipsw-openssh=* )
+            value="${i#*=}"
+            ipsw_validate_toggle "--ipsw-openssh" "$value" || exit 1
+            [[ $value == 1 ]] && ipsw_openssh=1 || ipsw_openssh=
+            ipsw_cli_openssh=1
+        ;;
+        --ipsw-debs-path=* )
+            ipsw_debs_path="${i#*=}"
+            ipsw_cli_debs_path=1
+        ;;
 
         # options for 64-bit devices
         "--skip-blob"       ) restore_useskipblob=1;;
