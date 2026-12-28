@@ -1731,7 +1731,7 @@ device_get_info() {
     fi
 
     if [[ $device_selected_wtf == 1 ]] ||
-       { [[ $device_multiple == 1 ]] && [[ $device_type == iPhone1,* || $device_type == iPod1,1 ]] }; then
+       { [[ $device_multiple == 1 ]] && [[ $device_type == iPhone1,* || $device_type == iPod1,1 ]]; }; then
         warn "Unplug all other iOS devices before continuing."
         print "* S5L8900 devices cannot be reliably pinned by ECID, so only the target device should remain connected."
         pause
