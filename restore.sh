@@ -7246,7 +7246,29 @@ ipsw_prepare_powder() {
     mv temp.ipsw "$ipsw_custom.ipsw"
 }
 
+ipsw_prepare_24kpwn_llb() {
+    # 3GS and iPod2,1 LLB: signature checks patched by kairos, wrapped in the 24Kpwn exploit by reimagine
+    local name="LLB.${device_model}ap.RELEASE.img3"
+    local iv=$(echo "$device_fw_key" | $jq -j '.keys[] | select(.image == "LLB") | .iv')
+    local key=$(echo "$device_fw_key" | $jq -j '.keys[] | select(.image == "LLB") | .key')
+    log "Patch LLB (24Kpwn)"
+    rm -f llb.dec llb.patched llb.24k "$name"
+    file_extract_from_archive "$ipsw_path.ipsw" "$all_flash/$name"
+    "$dir/reimagine" "$name" llb.dec -iv $iv -k $key -r
+    "$dir/kairos" llb.dec llb.patched --rsa
+    "$dir/reimagine" llb.patched llb.24k -t "$name" -iv $iv -k $key --24kpwn $device_model
+    [[ -s llb.24k ]] || error "Failed to create the 24Kpwn LLB."
+    mkdir -p "$all_flash"
+    mv llb.24k "$all_flash/$name"
+    zip -r0 temp.ipsw "$all_flash/$name"
+    rm -f llb.dec llb.patched "$name"
+}
+
 ipsw_prepare_patchcomp() {
+    if [[ $1 == "LLB" ]] && [[ $device_type == "iPhone2,1" || $device_type == "iPod2,1" ]]; then
+        ipsw_prepare_24kpwn_llb
+        return
+    fi
     local path="$all_flash/"
     local name="LLB.${device_model}ap.RELEASE"
     local ext="img3"
