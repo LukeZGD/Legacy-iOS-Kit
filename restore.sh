@@ -3608,6 +3608,15 @@ ipsw_debs_validate() {
     return 1
 }
 
+tar_root() {
+    # usage: tar_root <output tar> <tar args...>; hfsplus untar also applies the owner to folders that already exist
+    if [[ $platform == "macos" ]]; then
+        tar --uid 0 --gid 0 --uname root --gname wheel -cf "$@"
+    else
+        tar --owner=root:0 --group=wheel:0 -cf "$@"
+    fi
+}
+
 ipsw_debs_prepare() {
     [[ $ipsw_install_debs == 1 ]] || return 0
 
@@ -3626,7 +3635,7 @@ ipsw_debs_prepare() {
         [[ -f $deb ]] || continue
         cp "$deb" "$dest/" || error "Failed to copy DEB package: $deb"
     done
-    tar -cf ipsw_debs.tar -C "$stage" . || error "Failed to create DEB package archive."
+    tar_root ipsw_debs.tar -C "$stage" ./private || error "Failed to create DEB package archive."
     rm -rf "$stage"
 }
 
@@ -4788,7 +4797,7 @@ ipsw_prepare_systemversion() {
     cat $sysplist
     mkdir -p System/Library/CoreServices
     mv SystemVersion.plist System/Library/CoreServices
-    tar -cvf systemversion.tar System
+    tar_root systemversion.tar System
 }
 
 ipsw_prepare_bundle() {
@@ -4860,11 +4869,11 @@ ipsw_prepare_bundle() {
 
     else
         log "Get options.$device_model.plist"
-        "$dir/hfsplus" Ramdisk.raw extract usr/local/share/restore/options.$device_model.plist
+        "$dir/hfsplus" Ramdisk.raw extract usr/local/share/restore/options.$device_model.plist options.$device_model.plist
         if [[ ! -s options.$device_model.plist ]]; then
             log "No options.$device_model.plist. Fallback: Get options.plist"
             rm -f options.$device_model.plist
-            "$dir/hfsplus" Ramdisk.raw extract usr/local/share/restore/options.plist
+            "$dir/hfsplus" Ramdisk.raw extract usr/local/share/restore/options.plist options.plist
             mv options.plist options.$device_model.plist
         fi
         if [[ -s options.$device_model.plist ]]; then
@@ -5250,7 +5259,7 @@ ipsw_prepare_32bit() {
         # ios 5 looks for the personalized baseband firmware here, the restore writes it to the ios 6+ path
         mkdir -p usr/standalone/firmware
         ln -s ../../local/standalone/firmware/Baseband/Trek/Trek-personalized.zip usr/standalone/firmware/Trek-personalized.zip
-        tar -cvf trek-personalized.tar usr/standalone/firmware
+        tar_root trek-personalized.tar usr/standalone/firmware
         JBFiles+=("trek-personalized.tar")
     fi
     if [[ $hacktivate_dap == 1 ]]; then
@@ -5567,7 +5576,7 @@ patch_iboot() {
 
 ipsw_patch_file() {
     # usage: ipsw_patch_file <ramdisk/fs> <location> <filename> <patchfile>
-    "$dir/hfsplus" "$1" extract "$2"/"$3"
+    "$dir/hfsplus" "$1" extract "$2"/"$3" "$3"
     "$dir/hfsplus" "$1" rm "$2"/"$3"
     $bspatch "$3" "$3".patched "$4"
     "$dir/hfsplus" "$1" add "$3".patched "$2"/"$3"
@@ -6061,7 +6070,7 @@ ipsw_prepare_specialios7() {
 
         local dsc="System/Library/Caches/com.apple.dyld/dyld_shared_cache_armv7"
         log "Target RootFS: extracting dsc, this will take a while"
-        "$dir/hfsplus" rootfs.dec extract $dsc
+        "$dir/hfsplus" rootfs.dec extract $dsc dyld_shared_cache_armv7
         log "Patching dsc, this will take a while"
         xxd dyld_shared_cache_armv7 > dyld_shared_cache_armv7.hex
         if [[ $(head -n1 dyld_shared_cache_armv7.hex | grep 00000000) ]]; then
@@ -6391,7 +6400,7 @@ ipsw_prepare_multipatch() {
     "$dir/reimagine" ramdisk2.orig ramdisk2.dec $(img3_decrypt_args ramdisk2.orig) -r
 
     log "Checking multipatch"
-    "$dir/hfsplus" ramdisk2.dec extract multipatched
+    "$dir/hfsplus" ramdisk2.dec extract multipatched multipatched
     if [[ -s multipatched ]]; then
         log "Already multipatched"
         mv temp.ipsw "$ipsw_custom.ipsw"
@@ -6493,13 +6502,13 @@ ipsw_prepare_multipatch() {
             "$dir/hfsplus" RestoreRamdisk.dec chmod 755 usr/local/bin/restored_external
         fi
     else
-        "$dir/hfsplus" ramdisk2.dec extract usr/sbin/asr
+        "$dir/hfsplus" ramdisk2.dec extract usr/sbin/asr asr
         "$dir/hfsplus" RestoreRamdisk.dec add asr usr/sbin/asr
         "$dir/hfsplus" RestoreRamdisk.dec chmod 755 usr/sbin/asr
     fi
 
     log "Extract options.plist from $device_target_vers IPSW"
-    "$dir/hfsplus" ramdisk2.dec extract usr/local/share/restore/$options_plist
+    "$dir/hfsplus" ramdisk2.dec extract usr/local/share/restore/$options_plist $options_plist
 
     log "Modify options.plist"
     cat $options_plist | sed '$d' | sed '$d' > options2.plist # remove </dict> and </plist>
@@ -6598,7 +6607,7 @@ ipsw_prepare_tethered() {
     key=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "RestoreRamdisk") | .key')
     mv $name ramdisk.orig
     "$dir/reimagine" ramdisk.orig ramdisk.dec $(img3_decrypt_args ramdisk.orig $iv $key) -r
-    "$dir/hfsplus" ramdisk.dec extract usr/local/share/restore/$options_plist
+    "$dir/hfsplus" ramdisk.dec extract usr/local/share/restore/$options_plist $options_plist
 
     log "Modify options.plist"
     "$dir/hfsplus" ramdisk.dec rm usr/local/share/restore/$options_plist
@@ -6915,7 +6924,7 @@ ipsw_prepare_powder() {
         # ios 5 looks for the personalized baseband firmware here, the restore writes it to the ios 6+ path
         mkdir -p usr/standalone/firmware
         ln -s ../../local/standalone/firmware/Baseband/Trek/Trek-personalized.zip usr/standalone/firmware/Trek-personalized.zip
-        tar -cvf trek-personalized.tar usr/standalone/firmware
+        tar_root trek-personalized.tar usr/standalone/firmware
         JBFiles+=("trek-personalized.tar")
     fi
     ipsw_prepare_partition_script
@@ -7037,7 +7046,7 @@ ipsw_prepare_patchcomp() {
         log "Get options.plist from created ramdisk"
         file_extract_from_archive temp.ipsw "$name.$ext"
         "$dir/reimagine" "$name.$ext" temp.dec $(img3_decrypt_args "$name.$ext" "$iv" "$key") -r
-        "$dir/hfsplus" temp.dec extract usr/local/share/restore/options.plist
+        "$dir/hfsplus" temp.dec extract usr/local/share/restore/options.plist options.plist
 
         log "Patch $1"
 
@@ -8251,7 +8260,7 @@ ipsw_prepare_ipx() {
     log "Processing RestoreRamDisk"
     "$dir/img4" -i $restoreramdisk -o ramdisk.raw
     log "Extracting restored_external"
-    "$dir/hfsplus" ramdisk.raw extract usr/local/bin/restored_external
+    "$dir/hfsplus" ramdisk.raw extract usr/local/bin/restored_external restored_external
     log "Patching restored_external"
     mv restored_external restored_external.orig
     "$dir/ipx_restored_patcher" restored_external.orig restored_external
@@ -12886,7 +12895,7 @@ device_dumpbb() {
         mkdir -p usr/standalone/firmware
         cp usr/local/standalone/firmware/Baseband/$bb2/$bb2-personalized.zip usr/standalone/firmware
     fi
-    tar -cvf baseband-$device_ecid.tar usr
+    tar_root baseband-$device_ecid.tar usr
 }
 
 device_dumprd() {
@@ -13163,7 +13172,7 @@ device_reverthacktivate() {
             local key=$(echo $device_fw_key | $jq -j '.keys[] | select(.image == "RootFS") | .key')
             file_extract_from_archive "$ipsw_path.ipsw" $name
             "$dir/dmg" extract $name rootfs.dec -k $key
-            "$dir/hfsplus" rootfs.dec extract usr/libexec/lockdownd
+            "$dir/hfsplus" rootfs.dec extract usr/libexec/lockdownd lockdownd
             rm $name rootfs.dec
         fi
         if [[ ! -s lockdownd ]]; then
