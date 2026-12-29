@@ -147,12 +147,11 @@ List of options:
     --udid=<udid>             Specify device UDID
 
 For 32-bit devices compatible with restores/downgrades (see README):
-    --activation-records      Enable dumping/stitching activation records
     --build-id=<build>        Specify iOS build ID for SSH ramdisk/tether boot
     --bootargs=<bootargs>     Specify custom bootargs for SSH ramdisk/tether boot
     --dead-bb                 Disable bbupdate completely without dumping/stitching baseband
-    --disable-actrec          Disable dumping/stitching activation records
     --disable-bbupdate        Disable bbupdate and enable dumping/stitching baseband
+    --ipsw-actrec=<0/1>       Disable/Enable dumping/stitching activation records for IPSW
     --ipsw-debs=<0/1>         Disable/Enable Install additional DEB Packages for IPSW
     --ipsw-debs-path=<path>   Specify DEB folder path for IPSW
     --ipsw-hacktivate=<0/1>   Disable/Enable Hacktivate Option for IPSW
@@ -2078,17 +2077,17 @@ device_get_info() {
         iPhone[123],[12] ) ipsw_canhacktivate=1;;
     esac
     # enable activation records flag if device is a5(x)/a6(x), normal mode, and activated
-    if [[ $device_disable_actrec == 1 ]]; then
+    if [[ $ipsw_cli_actrec == 1 ]]; then
         :
     elif [[ $device_proc == 5 || $device_proc == 6 ]] &&
        [[ $device_9900candidate == 1 && $device_mode == "Normal" && $device_unactivated != 1 ]]; then
-        device_actrec=1
+        ipsw_actrec=1
         device_auto_actrec=1
     elif [[ -s ../saved/$device_type/activation-$device_ecid.tar ]] && (( device_proc <= device_proc_32bit )); then
-        device_actrec=1
+        ipsw_actrec=1
         device_auto_actrec=2
     elif [[ $device_activationissue == 1 && $device_mode == "Normal" && $device_unactivated != 1 ]]; then
-        device_actrec=1
+        ipsw_actrec=1
         device_auto_actrec=3
     fi
 
@@ -3346,6 +3345,14 @@ ipsw_preference_menu() {
             fi
         fi
 
+        if [[ $ipsw_can_toggle_actrec == 1 ]]; then
+            if [[ $ipsw_actrec == 1 ]]; then
+                menu_items+=("[x] Activation Stitching")
+            else
+                menu_items+=("[ ] Activation Stitching")
+            fi
+        fi
+
         if [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_debs == 1 ]]; then
             menu_items+=("Additional DEB Packages >")
         fi
@@ -3392,6 +3399,14 @@ ipsw_preference_menu() {
             "[ ] Install Melder" ) ipsw_install_melder=1;;
             "[x] Install OpenSSH"        ) ipsw_openssh=0;;
             "[ ] Install OpenSSH"        ) ipsw_openssh=1;;
+            "[x] Activation Stitching"   )
+                if [[ $device_imei == "9900"* || $device_activationissue == 1 ]]; then
+                    warn "This device has known activation issues. Disabling this option could mean you will be unable to activate after the restore."
+                    pause
+                fi
+                ipsw_actrec=
+            ;;
+            "[ ] Activation Stitching"   ) ipsw_actrec=1;;
             "Additional DEB Packages >"  ) ipsw_debs_menu;;
             "Help / Option Descriptions" ) ipsw_preference_help;;
             "(*) Continue"               ) break;;
@@ -3463,9 +3478,9 @@ ipsw_preference_apply() {
         log "Installing additional DEB packages from: $ipsw_debs_path"
     fi
 
-    if [[ $ipsw_hacktivate == 1 && -n $device_actrec ]]; then
+    if [[ $ipsw_hacktivate == 1 && $ipsw_actrec == 1 ]]; then
         log "Activation Records stitching disabled."
-        device_actrec=
+        ipsw_actrec=
     fi
 }
 
@@ -3510,6 +3525,13 @@ ipsw_preference_help() {
         print "* This frees up more space on the system partition for installing tweaks."
         print "* However, this process can be unstable and may lead to issues."
         print "* Not recommended, as the system partition is already expanded by $system_partition_add MB."
+        echo
+    fi
+
+    if [[ $ipsw_can_toggle_actrec == 1 ]]; then
+        print "Activation Stitching"
+        print "* When enabled, activation records will be dumped and stitched to the custom IPSW."
+        print "* This is required for devices affected by activation issues to retain activation after restore."
         echo
     fi
 
@@ -3670,6 +3692,7 @@ ipsw_preference_reset() {
     ipsw_can_toggle_melder=
     ipsw_can_toggle_openssh=
     ipsw_can_toggle_debs=
+    ipsw_can_toggle_actrec=
 
     [[ $ipsw_cli_jailbreak == 1 ]] || ipsw_jailbreak=
     [[ $ipsw_cli_hacktivate == 1 ]] || ipsw_hacktivate=
@@ -3681,6 +3704,9 @@ ipsw_preference_reset() {
     [[ $ipsw_cli_openssh == 1 ]] || ipsw_openssh=1
     [[ $ipsw_cli_debs == 1 ]] || ipsw_install_debs=
     [[ $ipsw_cli_debs_path == 1 ]] || ipsw_debs_path=
+    if [[ $ipsw_cli_actrec != 1 ]]; then
+        [[ -n $device_auto_actrec ]] && ipsw_actrec=1 || ipsw_actrec=
+    fi
 }
 
 ipsw_preference_set() {
@@ -3693,6 +3719,7 @@ ipsw_preference_set() {
     local ipsw_can_toggle_melder
     local ipsw_can_toggle_openssh
     local ipsw_can_toggle_debs
+    local ipsw_can_toggle_actrec
 
     # sets ipsw variables: ipsw_jailbreak, ipsw_memory, ipsw_verbose
     case $device_latest_vers in
@@ -3836,7 +3863,7 @@ ipsw_preference_set() {
         ipsw_canmemory=
     elif [[ $device_target_powder == 1 || $device_target_tethered == 1 ||
           $ipsw_jailbreak == 1 || $ipsw_gasgauge_patch == 1 || $ipsw_nskip == 1 ||
-          $device_type == "$device_disable_bbupdate" || $device_actrec == 1 ]]; then
+          $device_type == "$device_disable_bbupdate" || $ipsw_actrec == 1 ]]; then
         ipsw_canmemory=1
     fi
 
@@ -3891,6 +3918,10 @@ ipsw_preference_set() {
         [[ -z $ipsw_install_debs ]] && ipsw_install_debs=0
     fi
 
+    if [[ $ipsw_cli_actrec != 1 ]]; then
+        ipsw_can_toggle_actrec=1
+    fi
+
     if [[ $ipsw_can_toggle_jailbreak == 1 ]] ||
        [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_hacktivate == 1 ]] ||
        [[ $ipsw_can_toggle_memory == 1 ]] ||
@@ -3899,7 +3930,8 @@ ipsw_preference_set() {
        [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_cydia == 1 ]] ||
        [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_melder == 1 ]] ||
        [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_openssh == 1 ]] ||
-       [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_debs == 1 ]]; then
+       [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_debs == 1 ]] ||
+       [[ $ipsw_can_toggle_actrec == 1 ]]; then
         ipsw_preference_menu
     fi
 
@@ -4353,7 +4385,7 @@ ipsw_prepare_jailbreak() {
     elif [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
         ExtraArgs+=" ../saved/$device_type/baseband-$device_ecid.tar"
     fi
-    if [[ $device_actrec == 1 ]]; then
+    if [[ $ipsw_actrec == 1 ]]; then
         ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
     fi
     if [[ $1 == "iboot" ]]; then
@@ -4970,7 +5002,7 @@ ipsw_prepare_32bit() {
     elif [[ $ipsw_nskip == 1 ]]; then
         :
     elif [[ $ipsw_jailbreak != 1 && $device_target_build != "9A406" && # 9a406 needs custom ipsw
-            $device_proc != 4 && $device_actrec != 1 && $device_target_tethered != 1 && $ipsw_isbeta != 1 ]]; then
+            $device_proc != 4 && $ipsw_actrec != 1 && $device_target_tethered != 1 && $ipsw_isbeta != 1 ]]; then
         log "No need to create custom IPSW for non-jailbroken restores on $device_type-$device_target_build"
         return
     fi
@@ -5075,7 +5107,7 @@ ipsw_prepare_32bit() {
     if [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
         ExtraArgs+=" ../saved/$device_type/baseband-$device_ecid.tar"
     fi
-    if [[ $device_actrec == 1 ]]; then
+    if [[ $ipsw_actrec == 1 ]]; then
         ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
     fi
     if [[ $device_type == "iPhone4,1" && $target_vers_maj == 5 && $device_type != "$device_disable_bbupdate" ]]; then
@@ -5565,7 +5597,7 @@ ipsw_marker_add() {
     $unzip2 -l "$ipsw_custom.ipsw" $ipsw_marker &>/dev/null && return
     local v
     {
-        if [[ $device_actrec == 1 ]] || [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
+        if [[ $ipsw_actrec == 1 ]] || [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
             echo "device_ecid=$device_ecid"
         fi
         for v in "${ipsw_marker_vars[@]}"; do
@@ -6565,7 +6597,7 @@ ipsw_prepare_ios4powder() {
     if [[ $ipsw_memory == 1 ]]; then
         ExtraArgs+=" -memory"
     fi
-    if [[ $device_actrec == 1 ]]; then
+    if [[ $ipsw_actrec == 1 ]]; then
         ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
     fi
 
@@ -6725,7 +6757,7 @@ ipsw_prepare_powder() {
     if [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
         ExtraArgs+=" ../saved/$device_type/baseband-$device_ecid.tar"
     fi
-    if [[ $device_actrec == 1 ]]; then
+    if [[ $ipsw_actrec == 1 ]]; then
         ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
     fi
     if [[ $device_type == "iPhone4,1" && $target_vers_maj == 5 && $device_type != "$device_disable_bbupdate" ]]; then
@@ -7607,7 +7639,7 @@ restore_deviceprepare() {
     if [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 && $mode != "customipsw" ]]; then
         device_dump baseband
     fi
-    if [[ $device_actrec == 1 && $mode != "customipsw" ]]; then
+    if [[ $ipsw_actrec == 1 && $mode != "customipsw" ]]; then
         device_dump activation
     fi
     if [[ $mode == "custom-ipsw" ]]; then
@@ -9685,8 +9717,8 @@ menu_print_info() {
     elif [[ $device_unactivated == 1 ]]; then
         print "* Device is not activated, select Attempt Activation to activate."
     fi
-    if [[ $device_disable_actrec == 1 ]]; then
-        warn "disable-actrec flag detected, activation dumping/stitching disabled. Proceed with caution"
+    if [[ $ipsw_cli_actrec == 1 && $ipsw_actrec != 1 ]]; then
+        warn "ipsw-actrec flag detected, activation dumping/stitching disabled. Proceed with caution"
     fi
     if [[ $device_type == "$device_disable_bbupdate" && $device_use_bb != 0 ]] && (( device_proc <= device_proc_32bit )); then
         if [[ $device_deadbb == 1 ]]; then
@@ -9727,14 +9759,18 @@ menu_print_info() {
             warn "Your device is an $device_type. These devices are affected by an activation issue."
             [[ -z $device_auto_actrec ]] && print "* If you haven't already, dump activation by selecting Activation Records in Misc Utilities"
         fi
-        if [[ $device_auto_actrec == 1 ]]; then
-            print "* Activated A${device_proc}(X) device detected. Activation Records stitching enabled."
-        elif [[ $device_auto_actrec == 2 ]]; then
-            print "* Existing activation records detected. Activation Records stitching enabled."
-        elif [[ $device_auto_actrec == 3 ]]; then
-            print "* Activated $device_type detected. Activation Records stitching enabled."
-        elif [[ $device_actrec == 1 ]]; then
-            warn "activation-records flag detected. Activation Records stitching enabled."
+        if [[ $ipsw_actrec == 1 ]]; then
+            if [[ $device_auto_actrec == 1 ]]; then
+                print "* Activated A${device_proc}(X) device detected. Activation Records stitching enabled."
+            elif [[ $device_auto_actrec == 2 ]]; then
+                print "* Existing activation records detected. Activation Records stitching enabled."
+            elif [[ $device_auto_actrec == 3 ]]; then
+                print "* Activated $device_type detected. Activation Records stitching enabled."
+            elif [[ $ipsw_cli_actrec == 1 ]]; then
+                warn "ipsw-actrec flag detected. Activation Records stitching enabled."
+            else
+                print "* Activation Records stitching enabled."
+            fi
         fi
         if [[ $ipsw_gasgauge_patch == 1 ]]; then
             warn "gasgauge-patch/multipatch flag detected. multipatch enabled."
@@ -11349,7 +11385,7 @@ menu_ipsw_special() {
         case $selected in
             "(*) Create IPSW" ) mode="custom-ipsw";;
             "$start" )
-                device_actrec=
+                ipsw_actrec=
                 mode="downgrade"
             ;;
             "Select Target IPSW" ) menu_ipsw_browse "special";;
@@ -11381,7 +11417,7 @@ ipsw_print_warnings() {
     else
         warn "Selected Target IPSW failed validation, proceed with caution"
     fi
-    if [[ $device_target_vers == "9.3"* && $device_actrec == 1 ]]; then
+    if [[ $device_target_vers == "9.3"* && $ipsw_actrec == 1 ]]; then
         warn "Activation records stitching does not work for iOS 9.3+ versions, use iOS 9.2.1 or lower instead when possible."
     fi
     if [[ $1 == "powder" ]]; then
@@ -11445,7 +11481,7 @@ ipsw_custom_set() {
         ipsw_custom="../$1_Custom"
     fi
 
-    if [[ $device_actrec == 1 ]]; then
+    if [[ $ipsw_actrec == 1 ]]; then
         ipsw_custom+="A"
     fi
     if [[ $device_deadbb == 1 ]]; then
@@ -11482,7 +11518,7 @@ ipsw_custom_set() {
     if [[ $ipsw_verbose == 1 ]]; then
         ipsw_custom+="V"
     fi
-    if [[ $device_actrec == 1 ]] ||
+    if [[ $ipsw_actrec == 1 ]] ||
        [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
         ipsw_custom+="-$device_ecid"
     fi
@@ -11850,11 +11886,6 @@ menu_flags() {
         if (( device_proc > device_proc_32bit )); then
             menu_items+=("Enable skip-blob flag")
         else
-            if [[ $device_actrec == 1 ]]; then
-                menu_items+=("Disable activation-records flag")
-            else
-                menu_items+=("Enable activation-records flag")
-            fi
             menu_items+=("Enable jailbreak flag" "Enable multipatch flag")
         fi
         if (( device_proc > device_proc_32bit )); then
@@ -11880,33 +11911,8 @@ menu_flags() {
                     back=1
                 fi
             ;;
-            "Enable activation-records flag" )
-                warn "This will enable the --activation-records flag."
-                print "* This will enable usage of dumped activation records and stitch to IPSW."
-                print "* Do not enable this if you do not know what you are doing."
-                local opt
-                select_yesno "Do you want to enable the activation-records flag?" 0
-                if [[ $? != 0 ]]; then
-                    device_actrec=1
-                    device_disable_actrec=
-                    back=1
-                fi
-            ;;
-            "Disable activation-records flag" )
-                warn "This will disable the --activation-records flag."
-                print "* This will disable usage of dumped activation records and stitch to IPSW."
-                print "* Do not disable this if you do not know what you are doing."
-                local opt
-                select_yesno "Do you want to disable the activation-records flag?" 0
-                if [[ $? != 0 ]]; then
-                    device_actrec=
-                    device_auto_actrec=
-                    device_disable_actrec=1
-                    back=1
-                fi
-            ;;
             "Enable jailbreak flag" )
-                warn "This will enable the --jailbreak flag."
+                warn "This will enable the --ipsw-jailbreak=1 flag."
                 print "* This will enable the jailbreak option for the custom IPSW."
                 print "* This is mostly useful for 4.1 and lower, where jailbreak option is disabled in some cases."
                 print "* The recommended method is to jailbreak after the restore instead."
@@ -12463,17 +12469,8 @@ device_jailbreak_confirm() {
         return
     fi
 
+    ipsw_preference_reset
     ipsw_jailbreak=1
-
-    ipsw_can_toggle_jailbreak=
-    ipsw_can_toggle_hacktivate=
-    ipsw_can_toggle_memory=
-    ipsw_can_toggle_verbose=
-    ipsw_can_toggle_stashing=
-    ipsw_can_toggle_cydia=
-    ipsw_can_toggle_melder=
-    ipsw_can_toggle_openssh=
-    ipsw_can_toggle_debs=
 
     if [[ $ipsw_cli_hacktivate != 1 ]] &&
        [[ $device_imei == "9900"* || $device_activationissue == 1 || $ipsw_canhacktivate == 1 ]] &&
@@ -12644,7 +12641,7 @@ device_dump() {
     fi
     if [[ ! -e $dump ]]; then
         error "Failed to dump $arg from device. Make sure to have OpenSSH installed." \
-              "* If your device is not activated, you can also use --disable-actrec flag to skip this."
+              "* If your device is not activated, you can also use --ipsw-actrec=0 flag to skip this or disable Activation Stitching in Configure IPSW Options."
     fi
     log "Dumping $arg done: $dump"
 }
@@ -12829,8 +12826,8 @@ device_deactivate() {
     log "Attempting to deactivate device with ideviceactivation"
     $ideviceactivation $(device_udid_arg) deactivate
     device_unactivated=$($ideviceactivation $(device_udid_arg) state | grep -c "Unactivated")
-    if [[ -n $device_actrec || -n $device_auto_actrec ]]; then
-        device_actrec=
+    if [[ -n $ipsw_actrec || -n $device_auto_actrec ]]; then
+        ipsw_actrec=
         device_auto_actrec=
         log "Activation Records stitching has also been disabled. Proceed with caution"
     fi
@@ -14052,8 +14049,8 @@ main() {
             print "* The output tar file contains the plist file(s) dumped. Activation record plist is all you need for activation"
             if (( device_proc <= device_proc_32bit )); then
                 print "* Note: Using the activation records only works on iOS 9.2.1 or lower. It will not work on iOS 9.3+"
-                print "* To stitch activation to IPSW, run Legacy iOS Kit with --activation-records flag:"
-                print "    > ./restore.sh --activation-records"
+                print "* To stitch activation to IPSW, run Legacy iOS Kit with --ipsw-actrec=1 flag:"
+                print "    > ./restore.sh --ipsw-actrec=1"
             fi
         ;;
         "restore-update" ) restore_latest update;;
@@ -14106,11 +14103,9 @@ for i in "$@"; do
         "--skip-verify"     ) ipsw_skip_verify=1;;
 
         # options for 32-bit devices
-        "--activation-records") device_actrec=1;;
         "--build-id="*      ) device_rd_build="${i#*=}";;
         "--bootargs="*      ) device_bootargs="${i#*=}";;
         "--dead-bb"         ) device_deadbb=1; device_disable_bbupdate=1;;
-        "--disable-actrec"  ) device_disable_actrec=1;;
         "--disable-bbupdate") device_disable_bbupdate=1;;
         "--gasgauge-patch" | "--multipatch") ipsw_gasgauge_patch=1; ipsw_cli_gasgauge=1;;
         "--pwned-dfu"       ) device_pwndfu=1;;
@@ -14124,6 +14119,12 @@ for i in "$@"; do
         #     [[ $value == 1 ]] && ipsw_install_cydia=1 || ipsw_install_cydia=
         #     ipsw_cli_cydia=1
         # ;;
+        --ipsw-actrec=* )
+            value="${i#*=}"
+            ipsw_validate_toggle "--ipsw-actrec" "$value" || exit 1
+            [[ $value == 1 ]] && ipsw_actrec=1 || ipsw_actrec=
+            ipsw_cli_actrec=1
+        ;;
         --ipsw-debs=* )
             value="${i#*=}"
             ipsw_validate_toggle "--ipsw-debs" "$value" || exit 1

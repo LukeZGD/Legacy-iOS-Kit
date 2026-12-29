@@ -35,7 +35,7 @@
 - The latest baseband will be flashed for certain A5/A6 devices (for iPhone 4S, 5, 5C, iPad 4, mini 1)
     - For more info on baseband, go to [Baseband Update](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Baseband-Update) wiki page
 - Dumping and stitching baseband to IPSW (requires `--disable-bbupdate`)
-- Dumping and stitching activation records to IPSW (requires `--activation-records`)
+- Dumping and stitching activation records to IPSW (requires `--ipsw-actrec=1` or enabling Activation Stitching in Configure IPSW Options)
 - [App Management](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/App-Management) - Install IPA (AppSync), dump apps as IPA, list installed apps
 - [Data Management](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Data-Management) - Backup and restore, mount device, erase all content and settings
 - [Misc Utilities](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Misc-Utilities) - Pair device, export data and battery info, shutdown/restart device, and more
