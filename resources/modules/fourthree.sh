@@ -195,9 +195,13 @@ device_fourthree_step3() {
     local dmp="private/var/root/Library/Lockdown"
     $ssh -p $ssh_port root@127.0.0.1 "mkdir -p /mnt1/$dmp; cp -Rv /$dmp/* /mnt1/$dmp"
     log "Installing jailbreak"
-    cp $jelbrek/freeze.tar.gz .
-    gzip -d freeze.tar.gz
-    cat freeze.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
+    cp $jelbrek/bootstrap.tar.gz .
+    gzip -d bootstrap.tar.gz
+    cat bootstrap.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
+    cat $jelbrek/cydia.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
+    cat $jelbrek/melder.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
+    status_prepare "$jelbrek/bootstrap.tar.gz" status.tar 0 "$ipsw_install_cydia" "$ipsw_install_melder"
+    cat status.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
     if [[ $ipsw_openssh == 1 ]]; then
         log "Installing OpenSSH"
         cat $jelbrek/sshdeb.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"

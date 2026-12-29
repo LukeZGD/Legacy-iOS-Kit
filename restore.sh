@@ -152,6 +152,7 @@ For 32-bit devices compatible with restores/downgrades (see README):
     --dead-bb                 Disable bbupdate completely without dumping/stitching baseband
     --disable-bbupdate        Disable bbupdate and enable dumping/stitching baseband
     --ipsw-actrec=<0/1>       Disable/Enable dumping/stitching activation records for IPSW
+    --ipsw-cydia=<0/1>        Disable/Enable Install Cydia for IPSW
     --ipsw-debs=<0/1>         Disable/Enable Install additional DEB Packages for IPSW
     --ipsw-debs-path=<path>   Specify DEB folder path for IPSW
     --ipsw-hacktivate=<0/1>   Disable/Enable Hacktivate Option for IPSW
@@ -3312,18 +3313,14 @@ ipsw_preference_menu() {
             fi
         fi
 
-        if [[ $ipsw_can_toggle_systempartition == 1 ]]; then
-            menu_items+=("System Partition Size (+$system_partition_add MB)")
-        fi
-
         if [[ $ipsw_jailbreak == 1 ]]; then
-            # if [[ $ipsw_can_toggle_cydia == 1 ]]; then
-            #     if [[ $ipsw_install_cydia == 1 ]]; then
-            #         menu_items+=("[x] Install Cydia")
-            #     else
-            #         menu_items+=("[ ] Install Cydia")
-            #     fi
-            # fi
+            if [[ $ipsw_can_toggle_cydia == 1 ]]; then
+                if [[ $ipsw_install_cydia == 1 ]]; then
+                    menu_items+=("[x] Install Cydia")
+                else
+                    menu_items+=("[ ] Install Cydia")
+                fi
+            fi
 
             if [[ $ipsw_can_toggle_melder == 1 ]]; then
                 if [[ $ipsw_install_melder == 1 ]]; then
@@ -3361,11 +3358,17 @@ ipsw_preference_menu() {
         if [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_debs == 1 ]]; then
             menu_items+=("Additional DEB Packages >")
         fi
+
+        if [[ $ipsw_can_toggle_systempartition == 1 ]]; then
+            menu_items+=("System Partition Size (+$system_partition_add MB)")
+        fi
+
         menu_items+=("Help / Option Descriptions" "(*) Continue")
 
         menu_print_info
 
-        print "* Select the options you want to enable or disable:"
+        print "* Select the options you want to enable or disable."
+        print "* If unsure, refer to Help / Option Descriptions or keep the default settings."
         echo
 
         input "Select an option:"
@@ -3624,6 +3627,83 @@ ipsw_debs_prepare() {
         cp "$deb" "$dest/" || error "Failed to copy DEB package: $deb"
     done
     tar -cf ipsw_debs.tar -C "$stage" . || error "Failed to create DEB package archive."
+    rm -rf "$stage"
+}
+
+dpkg_status_filter() {
+    local infile="$1"
+    local outfile="$2"
+    local remove="$3"
+
+    awk -v remove=" $remove " '
+        BEGIN { RS=""; ORS="\n\n" }
+        {
+            pkg=""
+            n=split($0, lines, "\n")
+            for (i=1; i<=n; i++) {
+                if (lines[i] ~ /^Package: /) {
+                    pkg=substr(lines[i], 10)
+                    break
+                }
+            }
+            if (pkg != "" && index(remove, " " pkg " ") > 0) next
+            print $0
+        }
+    ' "$infile" > "$outfile"
+}
+
+status_prepare() {
+    local base="$1"
+    local out="$2"
+    local remove_patcyh="${3:-0}"
+    local include_cydia="${4-$ipsw_install_cydia}"
+    local include_melder="${5-$ipsw_install_melder}"
+    local lib_layout="${6:-0}"
+    local stage="status_stage"
+    local dpkg_rel="private/var/lib/dpkg"
+    local status_out
+    local tmp
+    local remove_status=("cydia-lproj" "cydia" "com.koutsie.melder")
+
+    if [[ $lib_layout == 1 ]]; then
+        dpkg_rel="private/lib/dpkg"
+    fi
+    status_out="$stage/$dpkg_rel/status"
+
+    rm -rf "$stage" "$out"
+    mkdir -p "$stage/$dpkg_rel"
+    tar -xOf "$base" ./private/var/lib/dpkg/status > "$status_out" || \
+        error "Failed to extract dpkg status from $base"
+
+    if [[ $remove_patcyh == 1 ]]; then
+        remove_status+=("com.saurik.patcyh")
+    fi
+
+    tmp="$stage/status.tmp"
+    dpkg_status_filter "$status_out" "$tmp" "${remove_status[*]}"
+    mv "$tmp" "$status_out"
+
+    if [[ $include_cydia == 1 ]]; then
+        cat "$jelbrek/cydia.status" >> "$status_out"
+        printf '\n' >> "$status_out"
+    fi
+    if [[ $include_melder == 1 ]]; then
+        cat "$jelbrek/melder.status" >> "$status_out"
+        printf '\n' >> "$status_out"
+    fi
+
+    chmod 644 "$status_out"
+    chmod 755 "$stage" "$stage/private"
+    if [[ $lib_layout == 1 ]]; then
+        chmod 755 "$stage/private/lib" "$stage/private/lib/dpkg"
+    else
+        chmod 755 "$stage/private/var" "$stage/private/var/lib" "$stage/private/var/lib/dpkg"
+    fi
+    if [[ $platform == "macos" ]]; then
+        tar --uid 0 --gid 0 --uname root --gname wheel -cf "$out" -C "$stage" ./private
+    else
+        tar --owner=root:0 --group=wheel:0 -cf "$out" -C "$stage" ./private
+    fi
     rm -rf "$stage"
 }
 
@@ -4371,7 +4451,10 @@ ipsw_prepare_jailbreak() {
             [432].* ) JBFiles+=("$jelbrek/fstab_old.tar");;
             *       ) JBFiles+=("$jelbrek/fstab_rw.tar");;
         esac
-        JBFiles+=("freeze.tar")
+        JBFiles+=("bootstrap.tar")
+        if [[ $ipsw_install_cydia == 1 ]]; then
+            JBFiles+=("$jelbrek/cydia.tar")
+        fi
         if (( target_vers_maj >= 3 )) && [[ $ipsw_install_melder == 1 ]]; then
             JBFiles+=("$jelbrek/melder.tar")
         fi
@@ -4411,8 +4494,10 @@ ipsw_prepare_jailbreak() {
             [432]* ) :;;
             * ) JBFiles+=("$jelbrek/LukeZGD.tar");;
         esac
-        cp $jelbrek/freeze.tar.gz .
-        gzip -d freeze.tar.gz
+        status_prepare "$jelbrek/bootstrap.tar.gz" status.tar 0 "$ipsw_install_cydia" "$ipsw_install_melder"
+        JBFiles+=("status.tar")
+        cp $jelbrek/bootstrap.tar.gz .
+        gzip -d bootstrap.tar.gz
     fi
     ExtraArgs+=" -S $system_partition_add"
     if [[ $ipsw_hacktivate == 1 ]]; then
@@ -5105,7 +5190,10 @@ ipsw_prepare_32bit() {
             4.*    ) JBFiles+=("$jelbrek/fstab_old.tar");;
             *      ) JBFiles+=("$jelbrek/fstab_rw.tar");;
         esac
-        JBFiles+=("freeze.tar")
+        JBFiles+=("bootstrap.tar")
+        if [[ $ipsw_install_cydia == 1 ]]; then
+            JBFiles+=("$jelbrek/cydia.tar")
+        fi
         if [[ $ipsw_install_melder == 1 ]]; then
             JBFiles+=("$jelbrek/melder.tar")
         fi
@@ -5139,8 +5227,10 @@ ipsw_prepare_32bit() {
         if [[ $device_type == "iPhone3,3" && $device_target_vers == "4.2"* && $device_target_other == 1 ]]; then
             JBFiles+=("$jelbrek/bspqmishim.tar")
         fi
-        cp $jelbrek/freeze.tar.gz .
-        gzip -d freeze.tar.gz
+        status_prepare "$jelbrek/bootstrap.tar.gz" status.tar 0 "$ipsw_install_cydia" "$ipsw_install_melder"
+        JBFiles+=("status.tar")
+        cp $jelbrek/bootstrap.tar.gz .
+        gzip -d bootstrap.tar.gz
     fi
 
     if [[ $ipsw_isbeta == 1 ]]; then
@@ -6002,9 +6092,12 @@ ipsw_prepare_specialios7() {
 
     if [[ $ipsw_jailbreak == 1 ]]; then
         log "Target RootFS: untar jailbreak bootstrap"
-        cp $jelbrek/freeze.tar.gz .
-        gzip -d freeze.tar.gz
-        "$dir/hfsplus" rootfs.dec untar freeze.tar
+        cp $jelbrek/bootstrap.tar.gz .
+        gzip -d bootstrap.tar.gz
+        "$dir/hfsplus" rootfs.dec untar bootstrap.tar
+        if [[ $ipsw_install_cydia == 1 ]]; then
+            "$dir/hfsplus" rootfs.dec untar $jelbrek/cydia.tar
+        fi
         if [[ $ipsw_install_melder == 1 ]]; then
             "$dir/hfsplus" rootfs.dec untar $jelbrek/melder.tar
         fi
@@ -6033,6 +6126,8 @@ ipsw_prepare_specialios7() {
             "$dir/hfsplus" rootfs.dec untar openssh.tar
             "$dir/hfsplus" rootfs.dec untar openssl.tar
         fi
+        status_prepare "$jelbrek/bootstrap.tar.gz" status.tar 0 "$ipsw_install_cydia" "$ipsw_install_melder"
+        "$dir/hfsplus" rootfs.dec untar status.tar
     fi
 
     [[ $device_type == "iPod4,1" ]] && touch4_ios7_rootfs
@@ -6607,10 +6702,13 @@ ipsw_prepare_ios4powder() {
     fi
 
     if [[ $ipsw_jailbreak == 1 ]]; then
-        JBFiles=("aquila_4.tar" "fstab_old.tar" "cydiasubstrate5.tar" "freeze.tar")
+        JBFiles=("aquila_4.tar" "fstab_old.tar" "cydiasubstrate5.tar" "bootstrap.tar")
         for i in {0..2}; do
             JBFiles[i]=$jelbrek/${JBFiles[$i]}
         done
+        if [[ $ipsw_install_cydia == 1 ]]; then
+            JBFiles+=("$jelbrek/cydia.tar")
+        fi
         if [[ $ipsw_install_melder == 1 ]]; then
             JBFiles+=("$jelbrek/melder.tar")
         fi
@@ -6627,8 +6725,10 @@ ipsw_prepare_ios4powder() {
             gzip -d openssl.tar.gz
             JBFiles+=("$jelbrek/sshdeb.tar" "openssh.tar" "openssl.tar")
         fi
-        cp $jelbrek/freeze.tar.gz .
-        gzip -d freeze.tar.gz
+        status_prepare "$jelbrek/bootstrap.tar.gz" status.tar 0 "$ipsw_install_cydia" "$ipsw_install_melder"
+        JBFiles+=("status.tar")
+        cp $jelbrek/bootstrap.tar.gz .
+        gzip -d bootstrap.tar.gz
     fi
     ExtraArgs+=" -S $system_partition_add"
 
@@ -6739,7 +6839,10 @@ ipsw_prepare_powder() {
         case $device_target_vers in
             5.* ) JBFiles+=("$jelbrek/cydiasubstrate5.tar");;
         esac
-        JBFiles+=("freeze.tar")
+        JBFiles+=("bootstrap.tar")
+        if [[ $ipsw_install_cydia == 1 ]]; then
+            JBFiles+=("$jelbrek/cydia.tar")
+        fi
         if [[ $ipsw_install_melder == 1 ]]; then
             JBFiles+=("$jelbrek/melder.tar")
         fi
@@ -6762,8 +6865,10 @@ ipsw_prepare_powder() {
             JBFiles+=("$jelbrek/sshdeb.tar" "openssh.tar" "openssl.tar")
         fi
         JBFiles+=("$jelbrek/LukeZGD.tar")
-        cp $jelbrek/freeze.tar.gz .
-        gzip -d freeze.tar.gz
+        status_prepare "$jelbrek/bootstrap.tar.gz" status.tar 0 "$ipsw_install_cydia" "$ipsw_install_melder"
+        JBFiles+=("status.tar")
+        cp $jelbrek/bootstrap.tar.gz .
+        gzip -d bootstrap.tar.gz
     fi
     ExtraArgs+=" -S $system_partition_add"
 
@@ -8963,13 +9068,16 @@ device_ramdisk() {
                 device_send_rdtar freeze5.tar gz
                 rm $jelbrek/freeze5.tar.gz
             else
-                device_send_rdtar freeze.tar gz
-            fi
-            if [[ $ipsw_install_melder == 1 ]]; then
-                device_send_rdtar melder.tar
-            fi
-            if [[ $ipsw_stashing != 1 ]]; then
-                device_send_rdtar nostash.tar
+                device_send_rdtar bootstrap.tar gz
+                if [[ $ipsw_install_cydia == 1 ]]; then
+                    device_send_rdtar cydia.tar
+                fi
+                if [[ $ipsw_install_melder == 1 ]]; then
+                    device_send_rdtar melder.tar
+                fi
+                if [[ $ipsw_stashing != 1 ]]; then
+                    device_send_rdtar nostash.tar
+                fi
             fi
 
             # extras extraction
@@ -8994,18 +9102,18 @@ device_ramdisk() {
             ipsw_debs_send "/mnt1/private/var/root/Media/Cydia/AutoInstall"
 
             # remove patcyh except for ios 8.3+ where it's required
-            case $vers in
-                9.* | 8.[43]* ) :;;
-                * )
-                    log "Removing patcyh"
-                    $ssh -p $ssh_port root@127.0.0.1 "cd /mnt1; rm Library/MobileSubstrate/DynamicLibraries/patcyh* private/var/lib/dpkg/info/com.saurik.patcyh* usr/lib/libpatcyh.dylib"
-                    device_send_rdtar nopatcyh.tar
-                    tar -xf $jelbrek/nopatcyh.tar
-                    mv private/var/lib/dpkg/status .
-                    cat $jelbrek/melder.status >> status
-                    $scp -P $ssh_port status root@127.0.0.1:/mnt1/private/var/lib/dpkg/status
-                ;;
-            esac
+            if [[ $otherfreeze != 1 ]]; then
+                local remove_patcyh=1
+                case $vers in
+                    9.* | 8.[43]* ) remove_patcyh=0;;
+                    * )
+                        log "Removing patcyh"
+                        $ssh -p $ssh_port root@127.0.0.1 "cd /mnt1; rm Library/MobileSubstrate/DynamicLibraries/patcyh* private/var/lib/dpkg/info/com.saurik.patcyh* usr/lib/libpatcyh.dylib"
+                    ;;
+                esac
+                status_prepare "$jelbrek/bootstrap.tar.gz" status.tar "$remove_patcyh" "$ipsw_install_cydia" "$ipsw_install_melder"
+                cat status.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
+            fi
 
             # hacktivate setup
             if [[ $ipsw_hacktivate == 1 ]]; then
@@ -9375,14 +9483,18 @@ menu_ramdisk() {
                         continue
                     ;;
                 esac
-                cp $jelbrek/freeze.tar.gz .
-                gzip -d freeze.tar.gz
-                cat freeze.tar | $ssh -p $ssh_port root@127.0.0.1 "cd /mnt1; tar -xvf - -C .; mv private/var/lib private"
-                if [[ $device_vers_maj == 9 ]]; then
-                    cat $jelbrek/launchctl.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
+                cp $jelbrek/bootstrap.tar.gz .
+                gzip -d bootstrap.tar.gz
+                cat bootstrap.tar | $ssh -p $ssh_port root@127.0.0.1 "cd /mnt1; tar -xvf - -C ."
+                if [[ $ipsw_install_cydia == 1 ]]; then
+                    cat $jelbrek/cydia.tar | $ssh -p $ssh_port root@127.0.0.1 "cd /mnt1; tar -xvf - -C ."
                 fi
                 if [[ $ipsw_install_melder == 1 ]]; then
-                    cat $jelbrek/melder.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xf - -C /mnt1"
+                    cat $jelbrek/melder.tar | $ssh -p $ssh_port root@127.0.0.1 "cd /mnt1; tar -xvf - -C ."
+                fi
+                $ssh -p $ssh_port root@127.0.0.1 "cd /mnt1; mv private/var/lib private"
+                if [[ $device_vers_maj == 9 ]]; then
+                    cat $jelbrek/launchctl.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
                 fi
                 # ipsw_debs_send "/mnt2/root/Media/Cydia/AutoInstall" # would like this here but cant for now because of 64-bit data partition issues
                 if [[ $ipsw_openssh == 1 ]]; then
@@ -9392,18 +9504,17 @@ menu_ramdisk() {
                     cat openssh.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xf - -C /mnt1"
                     cat openssl.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xf - -C /mnt1"
                 fi
+                local remove_patcyh=0
                 case $device_vers in
                     9.3.[45] ) :;;
                     9.[23]*  ) $scp -P $ssh_port $jelbrek/io.pangu93.loader.plist root@127.0.0.1:/mnt1/Library/LaunchDaemons;;
                     7.* | 8.[012]* ) # remove patcyh
+                        remove_patcyh=1
                         $ssh -p $ssh_port root@127.0.0.1 "cd /mnt1; rm Library/MobileSubstrate/DynamicLibraries/patcyh* private/lib/dpkg/info/com.saurik.patcyh* usr/lib/libpatcyh.dylib"
-                        cat $jelbrek/nopatcyh.tar | $ssh -p $ssh_port root@127.0.0.1 "cd /mnt1; tar -xvf - -C .; mv private/var/lib/dpkg/* private/lib/dpkg"
-                        tar -xf $jelbrek/nopatcyh.tar
-                        mv private/var/lib/dpkg/status .
-                        cat $jelbrek/melder.status >> status
-                        $scp -P $ssh_port status root@127.0.0.1:/mnt1/private/lib/dpkg/status
                     ;;
                 esac
+                status_prepare "$jelbrek/bootstrap.tar.gz" status.tar "$remove_patcyh" "$ipsw_install_cydia" "$ipsw_install_melder" 1
+                cat status.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
                 $ssh -p $ssh_port root@127.0.0.1 "cd /mnt1; mv private/var/mobile/Library/Preferences/com.apple.springboard.plist private; rm -r private/var/*; touch .cydia_no_stash"
                 $ssh -p $ssh_port root@127.0.0.1 "cd /mnt2; ln -s /private/lib; cd mobile/Library/Preferences; rm -f com.apple.springboard.plist; ln -s /private/com.apple.springboard.plist; /usr/sbin/chown 501:501 com.apple.springboard.plist"
                 log "Installing bootstrap done."
@@ -12526,6 +12637,10 @@ device_jailbreak_confirm() {
     if [[ $ipsw_cli_stashing != 1 ]]; then
         ipsw_can_toggle_stashing=1
     fi
+    if [[ $ipsw_cli_cydia != 1 ]]; then
+        ipsw_can_toggle_cydia=1
+        [[ -z $ipsw_install_cydia ]] && ipsw_install_cydia=1
+    fi
     if [[ $ipsw_cli_melder != 1 ]]; then
         ipsw_can_toggle_melder=1
         [[ -z $ipsw_install_melder ]] && ipsw_install_melder=1
@@ -12540,8 +12655,8 @@ device_jailbreak_confirm() {
     fi
 
     if [[ $ipsw_can_toggle_hacktivate == 1 || $ipsw_can_toggle_stashing == 1 ||
-          $ipsw_can_toggle_melder == 1 || $ipsw_can_toggle_openssh == 1 ||
-          $ipsw_can_toggle_debs == 1 ]]; then
+          $ipsw_can_toggle_cydia == 1 || $ipsw_can_toggle_melder == 1 ||
+          $ipsw_can_toggle_openssh == 1 || $ipsw_can_toggle_debs == 1 ]]; then
         ipsw_preference_menu
     fi
     ipsw_preference_apply
@@ -14161,17 +14276,17 @@ for i in "$@"; do
         "--ra1n-timeout="*  ) device_ra1n_timeout="${i#*=}";;
 
         # toggle options (0 or 1)
-        # --ipsw-cydia=* )
-        #     value="${i#*=}"
-        #     ipsw_validate_toggle "--ipsw-cydia" "$value" || exit 1
-        #     [[ $value == 1 ]] && ipsw_install_cydia=1 || ipsw_install_cydia=
-        #     ipsw_cli_cydia=1
-        # ;;
         --ipsw-actrec=* )
             value="${i#*=}"
             ipsw_validate_toggle "--ipsw-actrec" "$value" || exit 1
             [[ $value == 1 ]] && ipsw_actrec=1 || ipsw_actrec=
             ipsw_cli_actrec=1
+        ;;
+        --ipsw-cydia=* )
+            value="${i#*=}"
+            ipsw_validate_toggle "--ipsw-cydia" "$value" || exit 1
+            [[ $value == 1 ]] && ipsw_install_cydia=1 || ipsw_install_cydia=
+            ipsw_cli_cydia=1
         ;;
         --ipsw-debs=* )
             value="${i#*=}"
