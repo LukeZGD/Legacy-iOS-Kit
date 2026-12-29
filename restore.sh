@@ -855,8 +855,8 @@ version_update() {
 
 version_get() {
     pushd .. >/dev/null
-    if [[ -d .git ]]; then
-        if [[ -e .git/shallow ]]; then
+    if [[ -e .git ]]; then
+        if [[ $(git rev-parse --is-shallow-repository) == true ]]; then
             log "Shallow git repository detected. Unshallowing..."
             git fetch --unshallow --filter=blob:none
             if [[ $? != 0 ]]; then
