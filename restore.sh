@@ -3017,6 +3017,42 @@ ipsw_bm_identity() {
     echo "$identity"
 }
 
+device_fw_key_generate() {
+    # usage: device_fw_key_generate <build> <keys_path>
+    # A6 iOS 10 images are unencrypted, so a key page only needs the filenames from the BuildManifest
+    local build="$1"
+    local keys_path="$2"
+    local ipsw="$ipsw_path.ipsw"
+    local keydir="fwkeys-$build"
+    local identity image comp path entries=
+    [[ $build == "14"* && $device_proc == 6 && $build == "$device_target_build" && -s $ipsw ]] || return 1
+
+    mkdir -p "$keydir"
+    file_extract_from_archive "$ipsw" BuildManifest.plist "$keydir"
+    file_extract_from_archive "$ipsw" Restore.plist "$keydir"
+    identity=$(ipsw_bm_identity "$keydir/BuildManifest.plist")
+    if [[ $($PlistBuddy -c "Print BuildIdentities:$identity:Info:DeviceClass" "$keydir/BuildManifest.plist" 2>/dev/null | tr -d '"') != "${device_model}ap" ]]; then
+        rm -rf "$keydir"
+        return 1
+    fi
+    for comp in iBSS iBEC iBoot LLB DeviceTree KernelCache:Kernelcache RestoreRamDisk:RestoreRamdisk OS:RootFS \
+                AppleLogo BatteryCharging0 BatteryCharging1 BatteryFull BatteryLow0 BatteryLow1 \
+                BatteryPlugin:GlyphPlugin RecoveryMode; do
+        image="${comp#*:}"
+        path=$($PlistBuddy -c "Print BuildIdentities:$identity:Manifest:${comp%%:*}:Info:Path" "$keydir/BuildManifest.plist" 2>/dev/null | tr -d '"')
+        [[ -z $path ]] && continue
+        entries+="{\"image\":\"$image\",\"filename\":\"$(basename "$path")\",\"iv\":\"\",\"key\":\"\",\"date\":\"$(date -u +%FT%T)\"},"
+    done
+    path=$($PlistBuddy -c "Print RestoreRamDisks:Update" "$keydir/Restore.plist" 2>/dev/null | tr -d '"')
+    [[ -n $path ]] && entries+="{\"image\":\"UpdateRamdisk\",\"filename\":\"$path\",\"iv\":\"\",\"key\":\"\",\"date\":\"$(date -u +%FT%T)\"},"
+    rm -rf "$keydir"
+    [[ -z $entries ]] && return 1
+
+    log "Generating firmware key page for unencrypted $device_type-$build"
+    mkdir -p "$keys_path"
+    echo "{\"identifier\":\"$device_type\",\"buildid\":\"$build\",\"keys\":[${entries%,}]}" > "$keys_path/index.html"
+}
+
 device_fw_key_check() {
     # check and download keys for device_target_build, then set the variable device_fw_key (or device_fw_key_base)
     local key
@@ -3039,6 +3075,9 @@ device_fw_key_check() {
     fi
     grep -Eq '20(2[6-9]|[3-9][0-9])-' "$keys_path/index.html" 2>/dev/null || rm -f "$keys_path/index.html"
 
+    if [[ ! -e "$keys_path/index.html" ]]; then
+        device_fw_key_generate "$build" "$keys_path"
+    fi
     if [[ ! -e "$keys_path/index.html" ]]; then
         mkdir -p "$keys_path"
         local try=("https://raw.githubusercontent.com/LukeZGD/Legacy-iOS-Kit-Keys/033cbc09511de587e1ea4255e26662be543cbb51/$device_type/$build/index.html"
@@ -6973,7 +7012,15 @@ ipsw_prepare_powder_build() {
 
         log "NOR: base iOS bootloaders and target images"
         rm -f manifest
-        file_extract_from_archive "$ipsw_path.ipsw" "$flash/manifest"
+        if [[ $device_target_build == "14"* ]]; then
+            # ios 10 has no all_flash manifest
+            for comp in LLB iBoot DeviceTree AppleLogo RecoveryMode BatteryLow0 BatteryLow1 BatteryCharging0 BatteryCharging1 BatteryPlugin BatteryFull; do
+                name=$(ipsw_powder_bm_name $bm $comp)
+                [[ -n $name ]] && echo "$name" >> manifest
+            done
+        else
+            file_extract_from_archive "$ipsw_path.ipsw" "$flash/manifest"
+        fi
         local logo=$(ipsw_powder_bm_name $bm AppleLogo)
         local recm=$(ipsw_powder_bm_name $bm RecoveryMode)
         local base_name
@@ -7013,6 +7060,8 @@ ipsw_prepare_powder_build() {
 
     local restore_args="$ipsw_powder_bootargs -progress rd=md0 nand-enable-reformat=1"
     [[ " $ipsw_powder_bootargs " != *" serial=3 "* ]] && restore_args+=" serial=3"
+    [[ $device_target_build == "14"* ]] && restore_args="$ipsw_powder_bootargs rd=md0 nand-enable-reformat=1 -progress -restore"
+    [[ " $restore_args " != *" serial=3 "* ]] && restore_args+=" serial=3"
     for comp in iBSS iBEC; do
         name=$(ipsw_powder_bm_name $bm $comp)
         log "Patch restore $comp: $name"
@@ -7100,7 +7149,7 @@ ipsw_prepare_powder_build() {
     local fspackage=
     if [[ $ipsw_powder_fsjb == 1 ]]; then
         case $device_target_vers in
-            [89].* ) fspackage="src/ios9.tar";;
+            [89].* | 10.* ) fspackage="src/ios9.tar";;
         esac
         [[ -n $fspackage ]] && root_size=$((root_size + ($(wc -c < "$fspackage") + 1048575) / 1048576))
     fi
@@ -7210,6 +7259,13 @@ ipsw_prepare_powder_build() {
             log "RootFS: untar $fspackage"
             "$dir/hfsplus" rootfs.dec untar $fspackage
         fi
+        if [[ $target_vers_maj == 10 ]]; then
+            log "RootFS: iOS 10 reloader"
+            "$dir/hfsplus" rootfs.dec rm reloader
+            "$dir/hfsplus" rootfs.dec add src/reloader10 reloader
+            "$dir/hfsplus" rootfs.dec chmod 755 reloader
+            "$dir/hfsplus" rootfs.dec chown 0:0 reloader
+        fi
     fi
     if [[ $single != 1 || $ipsw_jailbreak == 1 ]]; then
         log "RootFS: show non-default system apps"
@@ -7251,6 +7307,9 @@ ipsw_prepare_powder() {
     ipsw_powder_5c70=
     all_flash_base="Firmware/all_flash/all_flash.${device_model}ap.production"
     all_flash="$all_flash_base"
+    if [[ $device_target_build == "14"* ]]; then
+        all_flash="Firmware/all_flash"
+    fi
     if [[ $ipsw_hacktivate == 1 ]]; then
         hacktivate_prepare
     fi
@@ -7300,6 +7359,8 @@ ipsw_prepare_powder() {
     fi
 
     local ExtraArr=("--boot-partition" "--boot-ramdisk" "--debug")
+    # ios 10 iboot started by the exploit is in remote boot mode, which skips the NOR devicetree and fsboot
+    [[ $target_vers_maj == 10 ]] && ExtraArr+=("--local-boot")
     # like powdersn0w for iBoot-2261+: the default environment would replace boot-partition
     [[ $target_vers_maj == 9 ]] && ExtraArr+=("--keep-env-partition")
     local bootargs="$device_bootargs_default"
@@ -11594,6 +11655,7 @@ menu_ipsw() {
                     iPod3,1 ) lo=3.1.1; hi=5.1;;
                     iPod4,1 ) lo=4.1; hi=6.1.5;;
                 esac
+                [[ $device_proc == 6 ]] && hi="$device_latest_vers"
                 print "* Supported iOS versions: $lo to $hi"
             fi
             echo
@@ -12322,7 +12384,7 @@ menu_ipsw_browse() {
             return
         ;;
         *"powdersn0w"* )
-            if [[ $device_target_build == "14"* ]]; then
+            if [[ $device_target_build == "14"* && $device_proc != 6 ]]; then
                 log "Selected IPSW ($device_target_vers) is not supported as target version."
                 pause
                 return
@@ -12396,7 +12458,7 @@ menu_shsh_browse() {
     if (( device_proc > device_proc_32bit )); then
         file_extract_from_archive "$val" BuildManifest.plist
         shsh_validate=$("$dir/img4tool" -s "$newpath" --verify BuildManifest.plist | tee /dev/tty | grep -c "APTicket is BAD!")
-    elif [[ $device_proc == 6 && $target_vers_maj == 10 ]]; then
+    elif [[ $device_proc == 6 && $target_vers_maj == 10 && $1 != "base" ]]; then
         shsh_validate=1
         shsh_path="$newpath"
         return
