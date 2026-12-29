@@ -13973,8 +13973,10 @@ main() {
         local check
         local timeout="-w3"
         [[ $platform == "macos" ]] && timeout="-t3"
+        rm -f ../saved/ping_res.txt
         for i in "${try[@]}"; do
-            ping -c1 $timeout $i | sed -n '1,2p'
+            log "Trying to ping: $i"
+            ping -c1 $timeout "$i" &>> ../saved/ping_res.txt
             check=${PIPESTATUS[0]}
             if [[ $check == 0 ]]; then
                 break
