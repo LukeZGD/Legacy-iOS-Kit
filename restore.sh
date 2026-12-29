@@ -5519,11 +5519,19 @@ ipsw_prepare_later_nand() {
     fi
 }
 
+ibss_loads_kernel() {
+    # usage: ibss_loads_kernel <decrypted iBSS>; ios 5+ iBSS only loads iBEC, so kairos rejects --debug and -b for it
+    local vers=$(grep -aoE 'iBoot-[0-9]+' "$1" | head -1)
+    vers=${vers#iBoot-}
+    [[ -n $vers ]] && (( vers < 1219 ))
+}
+
 ipsw_patch_ibec_nand() {
     # usage: ipsw_patch_ibec_nand <comp> <kairos args...>
     local comp=$1
     local nand=
     shift
+    [[ $comp == "iBSS" ]] && ! ibss_loads_kernel iBSS.dec && set -- --rsa
     [[ $comp == "iBEC" ]] && nand=$(ipsw_nand_chips_flag)
     rm -f $comp.patched
     "$dir/kairos" $comp.dec $comp.patched "$@" $nand
