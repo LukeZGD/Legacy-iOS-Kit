@@ -4225,19 +4225,21 @@ ipsw_download() {
     local version="$device_target_vers"
     local build_id="$device_target_build"
     local type="$device_type"
-    local special
+    local role
     if [[ -n $2 && -n $3 ]]; then
         version="$2"
         build_id="$3"
     elif [[ $2 == "base" ]]; then
+        role="base"
         version="$device_base_vers"
         build_id="$device_base_build"
     elif [[ $2 == "latest" ]]; then
+        role="base"
         version="$device_latest_vers"
         build_id="$device_latest_build"
     elif [[ $2 == "special" ]]; then
         type="$device_type_special"
-        special="special"
+        role="special"
     fi
     local ipsw_dl="$1"
     ipsw_get_url $build_id $type $version
@@ -4254,10 +4256,19 @@ ipsw_download() {
         download_from_url "$ipsw_url" temp.ipsw
         mv temp.ipsw "$ipsw_dl.ipsw"
     fi
-    ipsw_verify "$ipsw_dl" "$build_id" $special
+    ipsw_verify "$ipsw_dl" "$build_id" "$role"
 }
 
 ipsw_verify() {
+    # Base and target can share a build number but refer to different files.
+    if [[ $3 == "base" ]]; then
+        ipsw_base_validate=
+        device_base_sha1=
+    else
+        ipsw_validate=
+        device_target_sha1=
+        ipsw_isbeta=
+    fi
     local ipsw_dl="$1"
     local build_id="$2"
     local IPSWSHA1
@@ -4266,7 +4277,7 @@ ipsw_verify() {
     local type="$device_type"
     [[ $3 == "special" ]] && type="$device_type_special"
     if [[ $ipsw_skip_verify == 1 ]] && (( device_proc > device_proc_32bit )); then
-        if [[ $build_id == "$device_base_build" ]]; then
+        if [[ $3 == "base" ]]; then
             ipsw_base_validate=0
         else
             ipsw_isbeta=
@@ -4280,7 +4291,7 @@ ipsw_verify() {
     case $build_id in
         *[bcdefgkmpquv] )
             log "Beta IPSW detected, skip verification"
-            if [[ $build_id == "$device_base_build" ]]; then
+            if [[ $3 == "base" ]]; then
                 device_base_sha1="$IPSWSHA1L"
             else
                 ipsw_isbeta=1
@@ -4307,7 +4318,7 @@ ipsw_verify() {
     elif [[ -z $IPSWSHA1 && -z $IPSWSHA1E ]]; then
         warn "No SHA1 hash from either AppleDB or local hash, cannot verify IPSW."
         pause
-        if [[ $build_id == "$device_base_build" ]]; then
+        if [[ $3 == "base" ]]; then
             device_base_sha1="$IPSWSHA1L"
         else
             device_target_sha1="$IPSWSHA1L"
@@ -4328,7 +4339,7 @@ ipsw_verify() {
             warn "Verifying IPSW failed. Your IPSW may be corrupted or incomplete. Make sure to download and select the correct IPSW."
             pause
         fi
-        if [[ $build_id == "$device_base_build" ]]; then
+        if [[ $3 == "base" ]]; then
             ipsw_base_validate=1
         else
             ipsw_validate=1
@@ -4336,7 +4347,7 @@ ipsw_verify() {
         return 1
     fi
     log "IPSW SHA1sum matches"
-    if [[ $build_id == "$device_base_build" ]]; then
+    if [[ $3 == "base" ]]; then
         device_base_sha1="$IPSWSHA1"
         ipsw_base_validate=0
     else
@@ -11912,7 +11923,7 @@ menu_ipsw_browse() {
                 pause
                 return
             fi
-            ipsw_verify "$newpath" "$device_base_build"
+            ipsw_verify "$newpath" "$device_base_build" base
             if [[ $? != 0 ]]; then
                 return
             fi
