@@ -34,11 +34,6 @@ curl -LO https://github.com/ncruces/zenity/releases/download/v0.10.14/zenity_mac
 unzip zenity_macos.zip
 mv zenity output/
 
-curl -LO https://github.com/LukeZGD/daibutsuCFW/releases/download/latest/xpwn_macos.zip
-unzip xpwn_macos.zip
-mv bin/ipsw macos/
-rm -rf bin *.zip
-
 curl -LO https://github.com/justtestingafewthings/libdmg-hfsplus/releases/download/latest/libdmg-hfsplus_macos.zip
 unzip libdmg-hfsplus_macos.zip
 mv bin/hfsplus bin/dmg macos/

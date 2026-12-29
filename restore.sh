@@ -4457,9 +4457,8 @@ ipsw_prepare_jailbreak() {
         log "Found existing Custom IPSW. Skipping IPSW creation."
         return
     fi
-    local ExtraArgs=
     local JBFiles=()
-    local daibutsu=$1
+    ipsw_xpwn_punchd=
 
     if [[ $ipsw_jailbreak == 1 ]]; then
         case $device_target_vers in
@@ -4492,7 +4491,7 @@ ipsw_prepare_jailbreak() {
         case $device_target_vers in
             4.2.[8761] )
                 if [[ $device_proc != 1 ]]; then
-                    ExtraArgs+=" -punchd"
+                    ipsw_xpwn_punchd=1
                     JBFiles+=("$jelbrek/greenpois0n/${device_type}_${device_target_build}.tar")
                 fi
             ;;
@@ -4524,47 +4523,42 @@ ipsw_prepare_jailbreak() {
         cp $jelbrek/bootstrap.tar.gz .
         gzip -d bootstrap.tar.gz
     fi
-    ExtraArgs+=" -S $system_partition_add"
+    ipsw_xpwn_size_add=$system_partition_add
     if [[ $ipsw_hacktivate == 1 ]]; then
         hacktivate_prepare
     fi
 
-    ipsw_prepare_bundle $daibutsu
+    ipsw_prepare_bundle $1
     ipsw_prepare_logos_convert
 
-    if [[ $ipsw_memory == 1 ]]; then
-        ExtraArgs+=" -memory"
-    fi
-    ExtraArgs+=" -ramdiskgrow 10"
+    ipsw_xpwn_bbupdate=
     if [[ $device_use_bb != 0 && $device_type != "$device_disable_bbupdate" ]]; then
-        ExtraArgs+=" -bbupdate"
+        ipsw_xpwn_bbupdate=1
     elif [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
-        ExtraArgs+=" ../saved/$device_type/baseband-$device_ecid.tar"
+        JBFiles+=("../saved/$device_type/baseband-$device_ecid.tar")
     fi
     if [[ $ipsw_actrec == 1 ]]; then
-        ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
+        JBFiles+=("../saved/$device_type/activation-$device_ecid.tar")
     fi
     if [[ $1 == "iboot" ]]; then
-        ExtraArgs+=" iBoot.tar"
+        JBFiles+=("iBoot.tar")
     fi
     if [[ $ipsw_isbeta == 1 ]]; then
         ipsw_prepare_systemversion
-        ExtraArgs+=" systemversion.tar"
+        JBFiles+=("systemversion.tar")
     fi
     if [[ $hacktivate_dap == 1 ]]; then
-        ExtraArgs+=" $jelbrek/hacktivate_dap.tar"
+        JBFiles+=("$jelbrek/hacktivate_dap.tar")
     elif [[ -s "$hacktivate_patch" ]]; then
         cp "$hacktivate_patch" "$FirmwareBundle/lockdownd.patch"
     fi
 
-    log "Preparing custom IPSW: $dir/ipsw $ipsw_path.ipsw temp.ipsw $ExtraArgs ${JBFiles[*]}"
-    "$dir/ipsw" "$ipsw_path.ipsw" temp.ipsw $ExtraArgs ${JBFiles[@]}
+    log "Preparing custom IPSW: ${JBFiles[*]}"
+    ipsw_xpwn_build "${JBFiles[@]}"
 
     if [[ ! -e temp.ipsw ]]; then
-        error "Failed to find custom IPSW. Please run the script again" \
-              "* You may try selecting N for memory option"
+        error "Failed to find custom IPSW. Please run the script again"
     fi
-
     ipsw_prepare_logos_add
     ipsw_bbreplace
     if [[ $device_type == "iPhone2,1" ]] && (( target_vers_maj >= 5 )); then
@@ -4816,6 +4810,251 @@ ipsw_prepare_systemversion() {
     tar_root systemversion.tar System
 }
 
+hfs_grow() {
+    # usage: hfs_grow <hfs image> <bytes>; hfsplus exits 0 even when the volume did not grow, so read its header back
+    "$dir/hfsplus" "$1" grow $2
+    local b=($(od -An -tu1 -j1064 -N8 "$1"))
+    local bs=$(( b[0]<<24 | b[1]<<16 | b[2]<<8 | b[3] )) total=$(( b[4]<<24 | b[5]<<16 | b[6]<<8 | b[7] ))
+    if (( bs == 0 || bs * total + bs <= $2 )); then
+        error "Failed to grow $1 to $2 bytes, it is $((bs * total))."
+    fi
+}
+
+ipsw_patch_asr() {
+    # usage: ipsw_patch_asr <asr> <output> [nosign]; re-signed with the original entitlements, which needs an AMFI-patched
+    # restore kernel; nosign keeps Apple's now stale signature like xpwn's asr.patch did, for stock restore kernels
+    rm -f "$2" asr.ent
+    "$dir/asr64_patcher" "$1" "$2"
+    [[ -s $2 ]] || error "Failed to patch ASR."
+    [[ $3 == "nosign" ]] && return
+    "$dir/ldid" -e "$1" > asr.ent 2>/dev/null
+    if [[ -s asr.ent ]]; then
+        "$dir/ldid" -Sasr.ent "$2"
+    else
+        "$dir/ldid" -S "$2"
+    fi
+    rm -f asr.ent
+}
+
+ipsw_xpwn_patch_payload() {
+    # usage: ipsw_xpwn_patch_payload <file> <bspatch> <iv> <key>; patches the decrypted (and decompressed) payload in place
+    local file="$1" patch="$2" iv="$3" key="$4"
+    local x=
+    [[ $(basename "$file") == kernelcache* ]] && x="-x"
+    rm -f xp.dec xp.patched
+    "$dir/reimagine" "$file" xp.dec $(img3_decrypt_args "$file" $iv $key) $x -r
+    $bspatch xp.dec xp.patched "$patch" || error "Failed to patch $file with $patch."
+    if [[ -n $x ]]; then
+        img3_kernel_repack xp.patched "$file.new" "$file"
+    else
+        "$dir/reimagine" xp.patched "$file.new" -t "$file"
+    fi
+    [[ -s $file.new ]] || error "Failed to repack $file."
+    mv "$file.new" "$file"
+    rm -f xp.dec xp.patched
+}
+
+ipsw_xpwn_build() {
+    # usage: ipsw_xpwn_build <rootfs tars...>; builds temp.ipsw from $FirmwareBundle/Info.plist like xpwn's ipsw,
+    # with ipsw_xpwn_punchd, ipsw_xpwn_bbupdate and ipsw_xpwn_size_add; patched images are written decrypted
+    local tars=("$@")
+    local info="$FirmwareBundle/info.json"
+    local out="xpwn_out"
+    local comp file patch iv key decrypt dpath tar target
+    local changed=()
+    "$dir/plistutil" -i "$FirmwareBundle/Info.plist" -o "$info" -f json || error "Failed to read the firmware bundle."
+    rm -rf temp.ipsw xpwn.ipsw $out
+    for tar in "${tars[@]}"; do
+        [[ -s $tar ]] || error "Failed to find $tar for the RootFS."
+    done
+    cp "$ipsw_path.ipsw" xpwn.ipsw || error "Failed to copy $ipsw_path.ipsw."
+    mkdir -p $out
+
+    local ramdisk_name= ramdisk_iv= ramdisk_key= pass_delete=
+    while read -r comp; do
+        file=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].File // empty' "$info")
+        patch=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].Patch // empty' "$info")
+        iv=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].IV // empty' "$info")
+        key=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].Key // empty' "$info")
+        decrypt=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].Decrypt // false' "$info")
+        dpath=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].DecryptPath // empty' "$info")
+        [[ -z $file ]] && continue
+        if [[ ! -s $out/$file ]]; then
+            mkdir -p $out/xp_extract
+            file_extract_from_archive "$ipsw_path.ipsw" "$file" $out/xp_extract
+            mkdir -p "$out/$(dirname "$file")"
+            mv "$out/xp_extract/$(basename "$file")" "$out/$file" || error "Failed to extract $file."
+            rm -rf $out/xp_extract
+        fi
+        if [[ $comp == "Restore Ramdisk" ]]; then
+            ramdisk_name="$file"
+            ramdisk_iv="$iv"
+            ramdisk_key="$key"
+            continue
+        fi
+        [[ $comp == "WTF 2" ]] && pass_delete=1
+        if [[ -n $patch ]]; then
+            log "$comp: $file ($patch)"
+            ipsw_xpwn_patch_payload "$out/$file" "$FirmwareBundle/$patch" "$iv" "$key"
+            [[ $comp == "WTF 2" ]] && "$dir/reimagine" "$out/$file" --pwnage --in-place
+            changed+=("$file")
+        fi
+        if [[ $decrypt == "true" || -n $dpath ]]; then
+            target="${dpath:-$file}"
+            mkdir -p "$out/$(dirname "$target")"
+            if [[ -z $patch ]]; then
+                log "$comp: decrypt $file${dpath:+ -> $dpath}"
+                "$dir/reimagine" "$out/$file" xp.raw $(img3_decrypt_args "$out/$file" $iv $key) -r
+                "$dir/reimagine" xp.raw "$out/$target.new" -t "$out/$file"
+                rm -f xp.raw
+                mv "$out/$target.new" "$out/$target"
+            elif [[ -n $dpath ]]; then
+                cp "$out/$file" "$out/$target"
+            fi
+            changed+=("$target")
+            if [[ -n $dpath ]] && $unzip2 -l "$ipsw_path.ipsw" BuildManifest.plist >/dev/null 2>&1; then
+                [[ -s $out/BuildManifest.plist ]] || file_extract_from_archive "$ipsw_path.ipsw" BuildManifest.plist $out
+                local i=0
+                while $PlistBuddy -c "Print BuildIdentities:$i" $out/BuildManifest.plist >/dev/null 2>&1; do
+                    $PlistSet -c "Set BuildIdentities:$i:Manifest:$comp:Info:Path $dpath" $out/BuildManifest.plist 2>/dev/null
+                    i=$((i+1))
+                done
+                [[ -s $out/BuildManifest.plist ]] && changed+=("BuildManifest.plist")
+            fi
+        fi
+    done < <($jq -r '.FirmwarePatches // {} | keys_unsorted[]' "$info")
+
+    local asr_sign=nosign
+    if [[ $device_type == "iPhone2,1" && -s $out/Downgrade/RestoreKernelCache ]]; then
+        log "Patch restore kernelcache (-a)"
+        if ipsw_patch_kernel_img3 $out/Downgrade/RestoreKernelCache -a; then
+            asr_sign=
+        else
+            warn "Failed to patch the restore kernelcache, keeping the original ASR signature."
+        fi
+    fi
+
+    local rootfs_name=$($jq -r '.RootFilesystem' "$info")
+    local root_size=$($jq -r '.RootFilesystemSize' "$info")
+    for tar in "${tars[@]}"; do
+        root_size=$((root_size + ($(wc -c < "$tar") + 1048575) / 1048576))
+    done
+    local root_min=$root_size
+    root_size=$((root_size + ${ipsw_xpwn_size_add:-0}))
+    log "RootFS: $rootfs_name"
+    file_extract_from_archive "$ipsw_path.ipsw" "$rootfs_name" $out
+    rm -f rootfs.dec
+    "$dir/dmg" extract "$out/$rootfs_name" rootfs.dec -k "$($jq -r '.RootFilesystemKey' "$info")"
+    rm -f "$out/$rootfs_name"
+    [[ -s rootfs.dec ]] || error "Failed to decrypt the RootFS."
+    # a full rootfs has no room to extend its allocation file in one large grow
+    log "RootFS: growing to $root_min MB, then $root_size MB"
+    hfs_grow rootfs.dec $((root_min*1024*1024))
+    if (( root_size > root_min )); then
+        hfs_grow rootfs.dec $((root_size*1024*1024))
+    fi
+    while read -r file; do
+        [[ -z $file ]] && continue
+        patch=$($jq -r --arg f "$file" '[.FilesystemPatches[][] | select(.File == $f and .Action == "Patch")][0].Patch' "$info")
+        log "RootFS: patching $file ($patch)"
+        rm -f fsp.orig fsp.patched
+        "$dir/hfsplus" rootfs.dec extract "$file" fsp.orig
+        [[ -s fsp.orig ]] || error "Failed to find $file in the RootFS."
+        $bspatch fsp.orig fsp.patched "$FirmwareBundle/$patch" || error "Failed to patch $file."
+        "$dir/hfsplus" rootfs.dec rm "$file"
+        "$dir/hfsplus" rootfs.dec add fsp.patched "$file" || error "Failed to add $file to the RootFS."
+        "$dir/hfsplus" rootfs.dec chmod 755 "$file"
+        "$dir/hfsplus" rootfs.dec chown 0:0 "$file"
+        rm -f fsp.orig fsp.patched
+    done < <($jq -r '.FilesystemPatches // {} | [.[][] | select(.Action == "Patch") | .File] | unique[]' "$info")
+    if [[ $ipsw_xpwn_punchd == 1 ]]; then
+        log "RootFS: launchd -> punchd"
+        "$dir/hfsplus" rootfs.dec mv sbin/launchd sbin/punchd || error "Failed to move launchd."
+    fi
+    for tar in "${tars[@]}"; do
+        log "RootFS: untar $tar"
+        "$dir/hfsplus" rootfs.dec untar "$tar" || error "Failed to add $tar to the RootFS."
+    done
+    if [[ $ipsw_xpwn_punchd == 1 ]]; then
+        local f
+        for f in punchd launchd; do
+            rm -f launchd.check
+            "$dir/hfsplus" rootfs.dec extract sbin/$f launchd.check >/dev/null 2>&1
+            [[ -s launchd.check ]] || error "No sbin/$f in the RootFS after adding the tars, it would not boot."
+        done
+        rm -f launchd.check
+    fi
+
+    log "Ramdisk: $ramdisk_name"
+    [[ -n $ramdisk_name ]] || error "The firmware bundle has no Restore Ramdisk."
+    rm -f rd.dec
+    "$dir/reimagine" "$out/$ramdisk_name" rd.dec $(img3_decrypt_args "$out/$ramdisk_name" $ramdisk_iv $ramdisk_key) -r
+    [[ -s rd.dec ]] || error "Failed to decrypt the ramdisk."
+    local rdfile rd_add=0
+    while read -r rdfile; do
+        [[ -n $rdfile ]] && rd_add=$((rd_add + 1048576))
+    done < <($jq -r '.RamdiskPatches // {} | .[].File' "$info")
+    "$dir/hfsplus" rd.dec grow $(( $(wc -c < rd.dec) + 10*4096 + rd_add ))
+    while read -r rdfile; do
+        [[ -z $rdfile ]] && continue
+        patch=$($jq -r --arg f "$rdfile" '[.RamdiskPatches[] | select(.File == $f)][0].Patch' "$info")
+        rm -f rdp.orig rdp.patched
+        "$dir/hfsplus" rd.dec extract "$rdfile" rdp.orig
+        [[ -s rdp.orig ]] || error "Failed to find $rdfile in the ramdisk."
+        if [[ $rdfile == "usr/sbin/asr" ]]; then
+            log "Ramdisk: patching asr"
+            ipsw_patch_asr rdp.orig rdp.patched $asr_sign
+        else
+            log "Ramdisk: patching $rdfile ($patch)"
+            $bspatch rdp.orig rdp.patched "$FirmwareBundle/$patch" || error "Failed to patch $rdfile."
+        fi
+        "$dir/hfsplus" rd.dec rm "$rdfile"
+        "$dir/hfsplus" rd.dec add rdp.patched "$rdfile" || error "Failed to add $rdfile to the ramdisk."
+        "$dir/hfsplus" rd.dec chmod 755 "$rdfile"
+        "$dir/hfsplus" rd.dec chown 0:0 "$rdfile"
+        rm -f rdp.orig rdp.patched
+    done < <($jq -r '.RamdiskPatches // {} | .[].File' "$info")
+    [[ $pass_delete == 1 ]] && "$dir/hfsplus" rd.dec rm usr/local/share/restore/PASS.png
+    local options="$($jq -r '.RamdiskOptionsPath // "/usr/local/share/restore/options.plist"' "$info")"
+    options="${options#/}"
+    rm -f options.plist
+    "$dir/hfsplus" rd.dec extract "$options" options.plist >/dev/null 2>&1
+    if [[ -s options.plist ]]; then
+        for key in CreateFilesystemPartitions SystemPartitionSize UpdateBaseband MinimumSystemPartition; do
+            $PlistBuddy -c "Delete :$key" options.plist >/dev/null 2>&1
+        done
+        $PlistBuddy -c "Add :MinimumSystemPartition integer $root_size" options.plist
+    else
+        printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict/></plist>\n' > options.plist
+    fi
+    $PlistBuddy -c "Add :CreateFilesystemPartitions bool true" options.plist
+    $PlistBuddy -c "Add :SystemPartitionSize integer $root_size" options.plist
+    if [[ $ipsw_xpwn_bbupdate == 1 ]]; then
+        $PlistBuddy -c "Add :UpdateBaseband bool true" options.plist
+    else
+        $PlistBuddy -c "Add :UpdateBaseband bool false" options.plist
+    fi
+    "$dir/hfsplus" rd.dec rm "$options" >/dev/null 2>&1
+    "$dir/hfsplus" rd.dec add options.plist "$options" || error "Failed to add $options to the ramdisk."
+    "$dir/reimagine" rd.dec "$out/$ramdisk_name.new" -t "$out/$ramdisk_name"
+    [[ -s $out/$ramdisk_name.new ]] || error "Failed to repack the ramdisk."
+    mv "$out/$ramdisk_name.new" "$out/$ramdisk_name"
+    rm -f rd.dec options.plist
+    changed+=("$ramdisk_name")
+
+    log "RootFS: building dmg"
+    "$dir/dmg" build rootfs.dec "$out/$rootfs_name"
+    [[ -s $out/$rootfs_name ]] || error "Failed to build dmg. Please run the script again"
+    rm -f rootfs.dec
+    changed+=("$rootfs_name")
+
+    log "Add all to custom IPSW"
+    local abs="$PWD/xpwn.ipsw"
+    (cd $out && zip -r0 "$abs" $(printf '%s\n' "${changed[@]}" | sort -u)) || error "Failed to add the patched files to the custom IPSW."
+    rm -rf $out
+    mv xpwn.ipsw temp.ipsw
+}
+
 ipsw_prepare_bundle() {
     device_fw_key_check $1
     local ipsw_p="$ipsw_path"
@@ -5015,8 +5254,7 @@ ipsw_prepare_bundle() {
                 [57]* ) ipsw_prepare_keys RestoreKernelCache $1;;
                 * ) ipsw_prepare_keys KernelCache $1;;
             esac
-        elif [[ $device_type == "iPhone2,1" && $device_target_other != 1 ]] ||
-             [[ $ipsw_24o == 1 || $device_target_vers == "8.4.4" || $device_target_vers == "3.0"* ]]; then
+        elif [[ $ipsw_24o == 1 || $device_target_vers == "8.4.4" || $device_target_vers == "3.0"* ]]; then
             : # skip restorekernelcache for these
         elif (( target_vers_maj >= 3 )); then
             ipsw_prepare_keys RestoreKernelCache $1
@@ -5489,19 +5727,28 @@ ipsw_ppn_reformat_flag() {
     esac
 }
 
+ipsw_patch_kernel_img3() {
+    # usage: ipsw_patch_kernel_img3 <decrypted kernelcache img3> <Kernel64Patcher flags...>
+    local img3="$1"
+    shift
+    rm -f kernelcache.img3.dec kernelcache.img3.patched
+    "$dir/reimagine" "$img3" kernelcache.img3.dec -x -r
+    "$dir/Kernel64Patcher" kernelcache.img3.dec kernelcache.img3.patched "$@"
+    local ret=1
+    if [[ -s kernelcache.img3.patched ]] && img3_kernel_repack kernelcache.img3.patched "$img3.new" "$img3"; then
+        mv "$img3.new" "$img3"
+        ret=0
+    fi
+    rm -f kernelcache.img3.dec kernelcache.img3.patched
+    return $ret
+}
+
 ipsw_patch_kernel_ppn_reformat() {
     # usage: ipsw_patch_kernel_ppn_reformat <decrypted kernelcache img3>
     [[ -z $(ipsw_ppn_reformat_flag) ]] && return
     log "Patch kernelcache for newer PPN NAND signatures"
-    rm -f kernelcache.ppn.dec kernelcache.ppn.patched
-    "$dir/reimagine" "$1" kernelcache.ppn.dec -x -r
-    "$dir/Kernel64Patcher" kernelcache.ppn.dec kernelcache.ppn.patched $(ipsw_ppn_reformat_flag)
-    if [[ -s kernelcache.ppn.patched ]] && img3_kernel_repack kernelcache.ppn.patched "$1.ppn" "$1"; then
-        mv "$1.ppn" "$1"
-    else
+    ipsw_patch_kernel_img3 "$1" $(ipsw_ppn_reformat_flag) ||
         warn "Failed to patch kernelcache for newer PPN NAND signatures, restoring later hardware may fail."
-    fi
-    rm -f kernelcache.ppn.dec kernelcache.ppn.patched
 }
 
 ipsw_prepare_later_nand() {
@@ -6081,7 +6328,7 @@ ipsw_prepare_specialios7() {
     fi
     rm $rootfs_target_name
     log "Target RootFS: growing $rootfs_target_size"
-    "$dir/hfsplus" rootfs.dec grow $rootfs_target_size
+    hfs_grow rootfs.dec $rootfs_target_size
 
     log "Target RootFS: untar firmwares"
     "$dir/hfsplus" rootfs.dec untar $patches/wifi.$device_model.tar

@@ -34,15 +34,6 @@ unzip darkhttpd_linux-x86_64.zip
 mv darkhttpd linux/x86_64/
 rm -rf *.zip
 
-curl -LO https://github.com/LukeZGD/daibutsuCFW/releases/download/latest/xpwn_linux-aarch64.zip
-curl -LO https://github.com/LukeZGD/daibutsuCFW/releases/download/latest/xpwn_linux-x86_64.zip
-unzip xpwn_linux-aarch64.zip
-mv bin/ipsw linux/aarch64/
-rm -rf bin
-unzip xpwn_linux-x86_64.zip
-mv bin/ipsw linux/x86_64/
-rm -rf bin *.zip
-
 curl -LO https://github.com/justtestingafewthings/libdmg-hfsplus/releases/download/latest/libdmg-hfsplus_linux-aarch64.zip
 curl -LO https://github.com/justtestingafewthings/libdmg-hfsplus/releases/download/latest/libdmg-hfsplus_linux-x86_64.zip
 unzip libdmg-hfsplus_linux-aarch64.zip

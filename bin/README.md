@@ -39,7 +39,6 @@ These binaries use the same source on Linux and macOS.
 | img4tool             | https://github.com/LukeZGD/img4tool |
 | inetcat              | https://github.com/LukeZGD/idevicerestore |
 | iproxy               | https://github.com/LukeZGD/idevicerestore |
-| ipsw                 | https://github.com/LukeZGD/daibutsuCFW |
 | ipx_restored_patcher | https://gist.github.com/LukeZGD/244d7dc3f07ec98a4505e4084c5dbf6b |
 | irecovery            | https://github.com/LukeZGD/idevicerestore |
 | irecoverycheck          | https://github.com/LukeZGD/primepwn/tree/irecoverycheck |
