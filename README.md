@@ -119,7 +119,7 @@
     - iPhone 2G and touch 1 - 3.1 to 3.1.3
     - iPhone 3G and touch 2 - 3.1 to 4.2.1
     - iPhone 3GS - All release versions from 3.0 to 6.1.6 are supported
-    - Other devices - All release versions from 3.1.3 to 9.3.4 are supported
+    - Other devices - All release versions from 3.1.3 to 9.3.6, 10.3.3 and 10.3.4 are supported
     - For more details, go to the ["Jailbreaking" wiki page](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Jailbreaking)
 
 ## Supported OS versions/distros
@@ -184,6 +184,8 @@
 - Bootstrap tar from [SpiritNET](https://invoxiplaygames.uk/projects/spiritnet/)
 - [Aquila](https://github.com/staturnzz/aquila)
 - [aquila_cdma](https://github.com/tuanemss/aquila_cdma)
+- [iocaste](https://github.com/staturnzz/iocaste) - staturnz; [testingthings fork](https://github.com/justtestingafewthings/iocaste); iOS 9.3.5/9.3.6 untether
+- [procyon](https://github.com/staturnzz/procyon) - staturnz; [testingthings fork](https://github.com/justtestingafewthings/procyon); iOS 10.3.3/10.3.4 untether
 - [BSPQMIShim](https://github.com/tuanemss/BSPQMIShim)
 - [EverPwnage](https://github.com/LukeZGD/EverPwnage) (based on [daibutsu](https://github.com/kok3shidoll/daibutsu) - dora/kok3shidoll, Clarity)
 - [Pangu](https://www.theapplewiki.com/wiki/Pangu)

@@ -3911,7 +3911,7 @@ ipsw_preference_set() {
 
     # sets ipsw variables: ipsw_jailbreak, ipsw_memory, ipsw_verbose
     case $device_latest_vers in
-        [876543]* ) ipsw_canjailbreak=1;;
+        [876543]* | 9.3.[56] | 10.3.[34] ) ipsw_canjailbreak=1;;
     esac
     if [[ $device_type == "AppleTV2,1" && $device_target_vers == "$device_latest_vers" ]]; then
         return
@@ -3943,12 +3943,22 @@ ipsw_preference_set() {
     # for 3.x 3gs, and old br 3.1.3 touch 2, kernel is patched so its also supposed to be enabled for those
     # but since there is an issue with ios 3 asr when fs is modified, they are disabled for now
     # update: should be fixed after updating xpwn ipsw, will revert if reports say otherwise or if other issues pop up
+    # 9.3.5-9.3.6 (iocaste) and 10.3.3-10.3.4 (procyon): the untether is installed by the ramdisk's reboot hook (untether.c)
     ipsw_canjailbreak=
     case $device_target_vers in
         9.3.[4321] | 9.3 | 9.[210]* | [8765432].* ) ipsw_canjailbreak=1;;
+        9.3.[56] | 10.3.[34] ) ipsw_canjailbreak=1;;
     esac
     if [[ $device_target_powder == 1 ]]; then
         ipsw_canjailbreak=1 # jailbroken by kernel patches, any target version
+    elif [[ $ipsw_gasgauge_patch == 1 || $device_target_tethered == 1 ]] &&
+         [[ $device_target_vers == "9.3."[56] || $target_vers_maj == 10 ]]; then
+        # multipatch swaps in an older restore ramdisk and kernel, which cannot run the untether installer
+        if [[ $ipsw_jailbreak == 1 ]]; then
+            error "Cannot use --ipsw-jailbreak=1 with multipatch or a tethered restore on iOS $device_target_vers."
+        fi
+        ipsw_canjailbreak=
+        ipsw_nojailbreak_message
     elif [[ $device_type == "iPod2,1" && $ipsw_24o != 1 ]]; then
         case $device_target_vers in
         3.1* )
@@ -4791,6 +4801,95 @@ ipsw_xpwn_patch_payload() {
     rm -f xp.dec xp.patched
 }
 
+jetsam_allow_daemons() {
+    # usage: jetsam_allow_daemons <jetsamproperties plist>; returns 1 if it needs no change
+    # iOS 10 launchd refuses to run any daemon not listed in this plist, sshd and every other jailbreak daemon included
+    local key=":Version4:Daemon:Default:Global:ExecuteAllowed"
+    case $($PlistBuddy -c "Print $key" "$1" 2>/dev/null) in
+        false | NO ) ;;
+        * ) return 1;;
+    esac
+    $PlistBuddy -c "Delete $key" "$1" && $PlistBuddy -c "Add $key bool true" "$1"
+}
+
+rootfs_allow_daemons() {
+    # usage: rootfs_allow_daemons <rootfs hfs image>
+    local img="$1" ld="System/Library/LaunchDaemons" name
+    while read -r name; do
+        rm -f jetsam.plist
+        "$dir/hfsplus" "$img" extract "$ld/$name" jetsam.plist >/dev/null 2>&1
+        [[ -s jetsam.plist ]] || error "Failed to extract $name from the RootFS."
+        jetsam_allow_daemons jetsam.plist || continue
+        log "RootFS: allow all daemons in $name"
+        "$dir/hfsplus" "$img" rm "$ld/$name"
+        "$dir/hfsplus" "$img" add jetsam.plist "$ld/$name" || error "Failed to add $name to the RootFS."
+        "$dir/hfsplus" "$img" chmod 644 "$ld/$name"
+        "$dir/hfsplus" "$img" chown 0:0 "$ld/$name"
+    done < <("$dir/hfsplus" "$img" ls "$ld" | grep -o 'com\.apple\.jetsamproperties\..*\.plist$')
+    rm -f jetsam.plist
+}
+
+dpkg_status_add() {
+    # usage: dpkg_status_add <dpkg status file> <stanza file>; returns 1 if the package is already in it
+    local pkg="$(sed -n 's/^Package: //p' "$2" | head -1)"
+    grep -qx "Package: $pkg" "$1" && return 1
+    awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] == "") n--; for (i = 1; i <= n; i++) print l[i]; print "" }' "$1" > "$1.new"
+    awk 'NF' "$2" >> "$1.new"
+    echo >> "$1.new"
+    mv "$1.new" "$1"
+}
+
+rootfs_dpkg_register() {
+    # usage: rootfs_dpkg_register <rootfs hfs image> <tars...>; adds <tar>.status of every tar that has one to dpkg
+    # the untethers are untarred, not installed with dpkg: without this their Conflicts and prerm do nothing
+    local img="$1" tar stanza status=private/var/lib/dpkg/status
+    shift
+    for tar in "$@"; do
+        stanza="${tar%.tar}.status"
+        [[ -s $stanza ]] || continue
+        rm -f dpkg.status
+        "$dir/hfsplus" "$img" extract $status dpkg.status >/dev/null 2>&1
+        [[ -s dpkg.status ]] || error "Failed to find the dpkg status in the RootFS."
+        dpkg_status_add dpkg.status "$stanza" || continue
+        log "RootFS: register $(basename "${tar%.tar}") with dpkg"
+        "$dir/hfsplus" "$img" rm $status
+        "$dir/hfsplus" "$img" add dpkg.status $status || error "Failed to add the dpkg status to the RootFS."
+        "$dir/hfsplus" "$img" chmod 644 $status
+        "$dir/hfsplus" "$img" chown 0:0 $status
+    done
+    rm -f dpkg.status
+}
+
+device_dpkg_register() {
+    # usage: device_dpkg_register <tar name in $jelbrek>; rootfs_dpkg_register for a device on the SSH ramdisk,
+    # after the data partition is mounted (the untether is extracted before it, which hides its dpkg info files)
+    local stanza="$jelbrek/${1%.tar}.status" status=/mnt1/private/var/lib/dpkg/status
+    [[ -s $stanza ]] || return
+    device_send_rdtar $1
+    rm -f dpkg.status
+    $ssh -p $ssh_port root@127.0.0.1 "cat $status" > dpkg.status
+    if [[ ! -s dpkg.status ]]; then
+        warn "Failed to read the dpkg status, ${1%.tar} will not be registered with dpkg."
+    elif dpkg_status_add dpkg.status "$stanza"; then
+        log "Registering ${1%.tar} with dpkg"
+        $scp -P $ssh_port dpkg.status root@127.0.0.1:$status || warn "Failed to send the dpkg status."
+    fi
+    rm -f dpkg.status
+}
+
+device_allow_daemons() {
+    # rootfs_allow_daemons for a device on the SSH ramdisk, with the system partition mounted rw on /mnt1
+    local ld=/mnt1/System/Library/LaunchDaemons name
+    for name in $($ssh -p $ssh_port root@127.0.0.1 "ls $ld" | grep -o 'com\.apple\.jetsamproperties\..*\.plist$'); do
+        rm -f jetsam.plist
+        $ssh -p $ssh_port root@127.0.0.1 "cat $ld/$name" > jetsam.plist
+        jetsam_allow_daemons jetsam.plist || continue
+        log "Allowing all daemons in $name"
+        $scp -P $ssh_port jetsam.plist root@127.0.0.1:$ld/$name || warn "Failed to send $name, daemons such as sshd will not start."
+    done
+    rm -f jetsam.plist
+}
+
 ipsw_xpwn_build() {
     # usage: ipsw_xpwn_build <rootfs tars...>; builds temp.ipsw from $FirmwareBundle/Info.plist like xpwn's ipsw,
     # with ipsw_xpwn_punchd, ipsw_xpwn_bbupdate and ipsw_xpwn_size_add; patched images are written decrypted
@@ -4912,6 +5011,10 @@ ipsw_xpwn_build() {
         log "RootFS: untar $tar"
         "$dir/hfsplus" rootfs.dec untar "$tar" || error "Failed to add $tar to the RootFS."
     done
+    if [[ $ipsw_jailbreak == 1 ]]; then
+        rootfs_allow_daemons rootfs.dec
+        rootfs_dpkg_register rootfs.dec "${tars[@]}"
+    fi
     if [[ $ipsw_xpwn_punchd == 1 ]]; then
         local f
         for f in punchd launchd; do
@@ -5189,16 +5292,19 @@ ipsw_prepare_32bit() {
     local kjb=
     ipsw_powder_daibutsu=
     ipsw_powder_punchd=
+    ipsw_powder_untether=
     [[ $ipsw_jailbreak == 1 && $device_target_powder == 1 ]] && kjb=1
     # redirect to ipsw_prepare_jailbreak for 4.1 and lower
     case $device_target_vers in
         [23]* | 4.[01]* ) ipsw_prepare_jailbreak $1; return;;
         10* )
-            if [[ ! -s "$ipsw_custom.ipsw" && $ipsw_gasgauge_patch == 1 ]]; then
-                log "Copying custom IPSW..."
-                cp "$ipsw_path.ipsw" "$ipsw_custom.ipsw"
+            if [[ $ipsw_jailbreak != 1 ]]; then
+                if [[ ! -s "$ipsw_custom.ipsw" && $ipsw_gasgauge_patch == 1 ]]; then
+                    log "Copying custom IPSW..."
+                    cp "$ipsw_path.ipsw" "$ipsw_custom.ipsw"
+                fi
+                return
             fi
-            return
         ;;
     esac
     # use everuntether+jsc_untether instead of everuntether+dsc haxx for a5(x) 8.0-8.2
@@ -5255,7 +5361,8 @@ ipsw_prepare_32bit() {
 
     elif [[ $ipsw_jailbreak == 1 ]]; then
         [[ $kjb != 1 ]] && case $device_target_vers in
-            9.3.[56] ) :;;
+            9.3.[56] ) JBFiles=("iocaste.tar"); ipsw_powder_untether=1;;
+            10.* ) JBFiles=("procyon.tar"); ipsw_powder_untether=1;;
             9.*  ) JBFiles=("everuntether.tar");;
             6.*  ) JBFiles=("aquila_6.tar");;
             5.*  ) JBFiles=("g1lbertJB/${device_type}_${device_target_build}.tar");; # temporary measure for ios 5
@@ -5271,7 +5378,7 @@ ipsw_prepare_32bit() {
             JBFiles[0]=$jelbrek/${JBFiles[0]}
         fi
         case $device_target_vers in
-            [98].* ) JBFiles+=("$jelbrek/fstab8.tar");;
+            10.* | [98].* ) JBFiles+=("$jelbrek/fstab8.tar");;
             7.*    ) JBFiles+=("$jelbrek/fstab7.tar");;
             4.*    ) JBFiles+=("$jelbrek/fstab_old.tar");;
             *      ) JBFiles+=("$jelbrek/fstab_rw.tar");;
@@ -5291,7 +5398,7 @@ ipsw_prepare_32bit() {
             JBFiles+=("$jelbrek/nostash.tar")
         fi
         case $device_target_vers in
-            9.* ) JBFiles+=("$jelbrek/launchctl.tar");;
+            10.* | 9.* ) JBFiles+=("$jelbrek/launchctl.tar");;
         esac
         case $device_target_vers in
             5.* ) JBFiles+=("$jelbrek/cydiasubstrate5.tar");;
@@ -5354,7 +5461,11 @@ ipsw_prepare_32bit() {
     ipsw_powder_bootargs="$bootargs"
     ipsw_powder_fsjb=$kjb
     ipsw_powder_single=1
+    local all_flash_save="$all_flash"
+    # ios 10 has no all_flash.<model>ap.production folder
+    [[ $device_target_build == "14"* ]] && all_flash="Firmware/all_flash"
     ipsw_prepare_powder_build "${tars[@]}" "${JBFiles[@]}"
+    all_flash="$all_flash_save"
     ipsw_powder_single=
 
     if [[ ! -e temp.ipsw ]]; then
@@ -6985,7 +7096,7 @@ ipsw_set_restore_paths() {
 }
 
 ipsw_prepare_powder_build() {
-    # usage: ipsw_prepare_powder_build <rootfs tars...>; reads ipsw_powder_{bootargs,fsjb,bbupdate,single,daibutsu,punchd} and ibob.img3
+    # usage: ipsw_prepare_powder_build <rootfs tars...>; reads ipsw_powder_{bootargs,fsjb,bbupdate,single,daibutsu,punchd,untether} and ibob.img3
     local tars=("$@")
     local single=$ipsw_powder_single
     local flash="$all_flash"
@@ -7159,6 +7270,7 @@ ipsw_prepare_powder_build() {
     local rd_grow=$(( $(wc -c < ramdisk.dec) + 4194304 ))
     [[ $single != 1 ]] && rd_grow=$((rd_grow + $(wc -c < src/reboot)))
     [[ $ipsw_powder_daibutsu == 1 ]] && rd_grow=$((rd_grow + $(wc -c < bin.tar) * 3 + $(wc -c < reboot.sh)))
+    [[ $ipsw_powder_untether == 1 ]] && rd_grow=$((rd_grow + $(wc -c < ../resources/firmware/src/untether)))
     [[ -s $device_powder_exploit ]] && rd_grow=$((rd_grow + $(wc -c < $device_powder_exploit)))
     [[ -s bootloader ]] && rd_grow=$((rd_grow + $(wc -c < bootloader)))
     "$dir/hfsplus" ramdisk.dec grow $rd_grow
@@ -7178,6 +7290,13 @@ ipsw_prepare_powder_build() {
         "$dir/hfsplus" ramdisk.dec untar bin.tar
         "$dir/hfsplus" ramdisk.dec mv sbin/reboot sbin/reboot_
         "$dir/hfsplus" ramdisk.dec add reboot.sh sbin/reboot
+        "$dir/hfsplus" ramdisk.dec chmod 755 sbin/reboot
+        "$dir/hfsplus" ramdisk.dec chown 0:0 sbin/reboot
+    fi
+    if [[ $ipsw_powder_untether == 1 ]]; then
+        log "Ramdisk: untether installer as reboot hook"
+        "$dir/hfsplus" ramdisk.dec mv sbin/reboot sbin/reboot_
+        "$dir/hfsplus" ramdisk.dec add ../resources/firmware/src/untether sbin/reboot
         "$dir/hfsplus" ramdisk.dec chmod 755 sbin/reboot
         "$dir/hfsplus" ramdisk.dec chown 0:0 sbin/reboot
     fi
@@ -7244,6 +7363,10 @@ ipsw_prepare_powder_build() {
         "$dir/hfsplus" rootfs.dec untar "$tar" || error "Failed to add $tar to the RootFS."
     done
     [[ $ipsw_powder_daibutsu == 1 ]] && ipsw_powder_daibutsu_rootfs rootfs.dec
+    if [[ $ipsw_jailbreak == 1 ]]; then
+        rootfs_allow_daemons rootfs.dec
+        rootfs_dpkg_register rootfs.dec "${tars[@]}"
+    fi
     if [[ $ipsw_powder_fsjb == 1 ]]; then
         log "RootFS: read/write fstab"
         "$dir/hfsplus" rootfs.dec extract private/etc/fstab fstab.orig
@@ -8427,7 +8550,7 @@ restore_prepare() {
 
         [56] )
             # 32-bit devices A5/A6
-            if [[ $device_target_vers == "$device_latest_vers" && $ipsw_gasgauge_patch != 1 ]]; then
+            if [[ $device_target_vers == "$device_latest_vers" && $ipsw_gasgauge_patch != 1 && $ipsw_jailbreak != 1 ]]; then
                 restore_latest
             elif [[ $ipsw_jailbreak == 1 || -e "$ipsw_custom.ipsw" ]]; then
                 restore_idevicerestore
@@ -8595,7 +8718,7 @@ ipsw_prepare() {
                     4.3* ) ipsw_prepare_ios4powder;;
                     * ) ipsw_prepare_powder;;
                 esac
-            elif [[ $device_target_vers != "$device_latest_vers" || $ipsw_gasgauge_patch == 1 ]]; then
+            elif [[ $device_target_vers != "$device_latest_vers" || $ipsw_gasgauge_patch == 1 || $ipsw_jailbreak == 1 ]]; then
                 ipsw_prepare_32bit
             fi
             if [[ $ipsw_fourthree == 1 ]]; then
@@ -9156,7 +9279,15 @@ device_ramdisk() {
         device_target_build=$device_rd_build
         device_rd_build=
     fi
-    if (( device_vers_maj >= 9 )); then
+    local rd_vers="$device_vers"
+    [[ $1 == "jailbreak" && -n $device_jailbreak_vers ]] && rd_vers="$device_jailbreak_vers"
+    if [[ $1 == "jailbreak" && $rd_vers == "10.3."[34] ]] && (( device_proc <= device_proc_32bit )); then
+        # procyon runs chrooted into the system, so the ramdisk kernel has to match its iOS 10 userland
+        device_target_build="14G60"
+        [[ $rd_vers == "10.3.4" ]] && device_target_build="14G61"
+        device_target_vers="$rd_vers"
+        log "Device is on iOS $rd_vers, using $rd_vers ($device_target_build) ramdisk"
+    elif (( device_vers_maj >= 9 || ${rd_vers%%.*} >= 9 )); then
         log "Device is on iOS 9+, using 9.3.5 (13G36) ramdisk"
         device_target_build="13G36"
     fi
@@ -9245,7 +9376,10 @@ device_ramdisk() {
     if [[ $1 != "justboot" ]]; then
         log "Patch RestoreRamdisk"
         "$dir/reimagine" RestoreRamdisk.dec Ramdisk.raw -r
-        "$dir/hfsplus" Ramdisk.raw grow 32000000
+        # ios 10 ramdisks are already ~32 MB, leave room for ssh.tar and the jailbreak files
+        local rd_size=$(( $(wc -c < Ramdisk.raw) + 12000000 ))
+        (( rd_size < 32000000 )) && rd_size=32000000
+        hfs_grow Ramdisk.raw $rd_size
         "$dir/hfsplus" Ramdisk.raw untar ../resources/sshrd/sbplist.tar
     fi
 
@@ -9284,6 +9418,20 @@ device_ramdisk() {
                 ;;
             esac
             "$dir/reimagine" Ramdisk.raw Ramdisk.dmg -t RestoreRamdisk.dec
+        fi
+        if [[ $1 != "justboot" ]]; then
+            local kflags=(-a)
+            [[ $build_id == "14"* ]] && kflags+=(-j)
+            log "Patch Kernelcache (${kflags[*]})"
+            rm -f kernel.dec kernel.patched
+            "$dir/reimagine" Kernelcache.orig kernel.dec $(img3_decrypt_args Kernelcache.orig $(ipsw_powder_fw_key Kernelcache iv) $(ipsw_powder_fw_key Kernelcache key)) -x -r
+            "$dir/Kernel64Patcher" kernel.dec kernel.patched "${kflags[@]}"
+            if [[ -s kernel.patched ]]; then
+                img3_kernel_repack kernel.patched Kernelcache.dec Kernelcache.orig
+            else
+                warn "Failed to patch the ramdisk kernelcache (${kflags[*]}), using it unpatched."
+            fi
+            rm -f kernel.dec kernel.patched
         fi
         log "Patch iBSS"
         "$dir/reimagine" iBSS.dec iBSS.raw -r
@@ -9406,6 +9554,7 @@ device_ramdisk() {
             local vers
             local build
             local untether
+            local installer
             device_ramdisk_iosvers
             vers=$device_vers
             build=$device_build
@@ -9433,8 +9582,8 @@ device_ramdisk() {
             fi
 
             case $vers in
-                # 9.3.[56] | 10.* ) untether=1;;
-                9.3.[56] ) :;;
+                9.3.[56] ) untether="iocaste.tar"; installer=1;;
+                10.3.[34] ) untether="procyon.tar"; installer=1;;
                 9.*  ) untether="everuntether.tar";;
                 8.*  ) untether="daibutsu/untether.tar";;
                 7.*  ) untether="aquila_7.tar";;
@@ -9470,7 +9619,40 @@ device_ramdisk() {
                 $ssh -p $ssh_port root@127.0.0.1 "reboot_bak"
                 return
             fi
+            # powdersn0w installs boot their own kernel, which the untethers are not made for
+            if [[ $installer == 1 && -n $($ssh -p $ssh_port root@127.0.0.1 "ls /dev/disk0s1s3 2>/dev/null") ]]; then
+                warn "This device has a powdersn0w exploit partition. The $vers untether cannot be used with powdersn0w."
+                print "* Restore with powdersn0w again with the jailbreak option enabled instead."
+                $ssh -p $ssh_port root@127.0.0.1 "reboot_bak"
+                return
+            fi
             log "Nice, iOS $vers is compatible."
+
+            # install the untether before anything else, so a failed install leaves the system as it was
+            if [[ $installer == 1 ]]; then
+                # the ramdisk root is read-only: stage both on the system partition
+                $ssh -p $ssh_port root@127.0.0.1 "mount -uw /mnt1"
+                log "Sending $untether and the untether installer"
+                $scp -P $ssh_port $jelbrek/$untether ../resources/firmware/src/untether root@127.0.0.1:/mnt1/
+                log "Extracting $untether"
+                $ssh -p $ssh_port root@127.0.0.1 "tar -xvf /mnt1/$untether -C /mnt1 && rm /mnt1/$untether"
+                if [[ $? != 0 ]]; then
+                    warn "Extracting $untether failed. Nothing else was changed on the device."
+                    $ssh -p $ssh_port root@127.0.0.1 "reboot_bak"
+                    return
+                fi
+                log "Installing untether, this will take a few minutes..."
+                $ssh -p $ssh_port root@127.0.0.1 "chmod 755 /mnt1/untether; /mnt1/untether"
+                local untether_ret=$?
+                $ssh -p $ssh_port root@127.0.0.1 "rm -f /mnt1/untether"
+                if [[ $untether_ret != 0 ]]; then
+                    warn "Installing the untether failed. The log is saved on the device at /var/root/untether.log"
+                    print "* Nothing else was installed. Rebooting, the device will boot without the jailbreak."
+                    $ssh -p $ssh_port root@127.0.0.1 "reboot_bak"
+                    return
+                fi
+                log "Untether installed, continuing with the jailbreak"
+            fi
 
             local otherfreeze
             if [[ $device_type == "iPhone2,1" && $vers == "4.3"* ]]; then
@@ -9485,7 +9667,7 @@ device_ramdisk() {
             # skip untether stuff for 3gs 3.x, kernel is patched for those
             if [[ $device_type == "iPhone2,1" && $vers == "3."* ]]; then
                 :
-            elif [[ $untether != 1 ]]; then
+            elif [[ $untether != 1 && $installer != 1 ]]; then
                 log "Sending $untether"
                 $scp -P $ssh_port $jelbrek/$untether root@127.0.0.1:/mnt1
                 case $vers in
@@ -9513,8 +9695,9 @@ device_ramdisk() {
             $ssh -t -p $ssh_port root@127.0.0.1 "mount.sh pv"
 
             # do stuff
+            [[ $vers == "10."* ]] && device_allow_daemons
             case $vers in
-                [98].* ) device_send_rdtar fstab8.tar;;
+                10.* | [98].* ) device_send_rdtar fstab8.tar;;
                 7.*    ) device_send_rdtar fstab7.tar;;
                 6.*    ) device_send_rdtar fstab_rw.tar;;
                 4.2.[8761] )
@@ -9543,7 +9726,7 @@ device_ramdisk() {
                 ;;
                 4.[10]* | 3.* ) :;; # already extracted
                 * )
-                    if [[ $untether != 1 ]]; then
+                    if [[ $untether != 1 && $installer != 1 ]]; then
                         log "Extracting $untether"
                         $ssh -p $ssh_port root@127.0.0.1 "tar -xvf /mnt1/$untether -C /mnt1; rm /mnt1/$untether"
                     fi
@@ -9580,7 +9763,7 @@ device_ramdisk() {
                 [6789]* | 10* ) device_send_rdtar mobilesubstrate.tar;;
             esac
             case $vers in
-                9.* ) device_send_rdtar launchctl.tar;;
+                10.* | 9.* ) device_send_rdtar launchctl.tar;;
             esac
             if [[ $vers == 3.* && $ipsw_install_cydia == 1 ]]; then
                 device_send_rdtar cydiahttpatch.tar
@@ -9595,7 +9778,7 @@ device_ramdisk() {
             if [[ $otherfreeze != 1 ]]; then
                 local remove_patcyh=1
                 case $vers in
-                    9.* | 8.[43]* ) remove_patcyh=0;;
+                    10.* | 9.* | 8.[43]* ) remove_patcyh=0;;
                     * )
                         log "Removing patcyh"
                         $ssh -p $ssh_port root@127.0.0.1 "cd /mnt1; rm Library/MobileSubstrate/DynamicLibraries/patcyh* private/var/lib/dpkg/info/com.saurik.patcyh* usr/lib/libpatcyh.dylib"
@@ -9604,6 +9787,8 @@ device_ramdisk() {
                 status_prepare "$jelbrek/bootstrap.tar.gz" status.tar "$remove_patcyh" "$ipsw_install_cydia" "$ipsw_install_melder"
                 cat status.tar | $ssh -p $ssh_port root@127.0.0.1 "tar -xvf - -C /mnt1"
             fi
+
+            [[ $installer == 1 ]] && device_dpkg_register $untether
 
             # hacktivate setup
             if [[ $ipsw_hacktivate == 1 ]]; then
@@ -13040,15 +13225,15 @@ device_jailbreak_confirm() {
             [[ $ipsw_jailbreak != 1 ]] && return
         ;;
         9.3.[56] )
-            print "* For this version, use Carbon to jailbreak your device."
-            print "* https://ios.cfw.guide/using-carbon/"
-            pause
-            return
+            print "* For this version, the iocaste untether will be installed."
         ;;
         [89].* )
             print "* For this version, you can use Carbon to jailbreak your device."
             print "* https://ios.cfw.guide/using-carbon/"
             print "* You may still continue if you really want to do the ramdisk method instead."
+        ;;
+        10.3.[34] )
+            print "* For this version, the procyon untether will be installed."
         ;;
         10.* )
             print "* For this version, use socket to jailbreak your device."
@@ -13068,14 +13253,14 @@ device_jailbreak_confirm() {
                 print "* If you have not done this, do not continue."
             else
                 warn "This version ($device_vers) is not supported for jailbreaking with ramdisk method."
-                print "* Supported versions are: 3.1.3 to 9.3.4"
+                print "* Supported versions are: 3.1.3 to 9.3.6, 10.3.3 and 10.3.4"
                 pause
                 return
             fi
         ;;
         * )
             warn "This version ($device_vers) is not supported for jailbreaking with ramdisk method."
-            print "* Supported versions are: 3.1.3 to 9.3.4"
+            print "* Supported versions are: 3.1.3 to 9.3.6, 10.3.3 and 10.3.4"
             pause
             return
         ;;
@@ -13124,6 +13309,7 @@ device_jailbreak_confirm() {
     fi
     ipsw_preference_apply
 
+    device_jailbreak_vers="$device_vers"
     mode="device_jailbreak"
 }
 
