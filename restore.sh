@@ -4393,6 +4393,10 @@ ipsw_prepare_1033() {
 ipsw_prepare_rebootsh() {
     log "Generating reboot.sh"
     echo '#!/bin/bash' | tee reboot.sh
+    # restored sets auto-boot=true only when the restore finishes, skip the jailbreak otherwise
+    echo 'autoboot="$(nvram auto-boot 2>/dev/null)"; autoboot="${autoboot##*[[:space:]]}"' | tee -a reboot.sh
+    echo 'status="$(nvram restored-exit-status 2>/dev/null)"; status="${status##*[[:space:]]}"' | tee -a reboot.sh
+    echo 'if [[ ( -n $autoboot && $autoboot != "true" ) || ( -n $status && ! $status =~ ^(0x)?0+$ ) ]]; then echo "Restore did not finish, skipping jailbreak"; /sbin/reboot_; exit 1; fi' | tee -a reboot.sh
     echo "mount_hfs /dev/disk0s1s1 /mnt1; mount_hfs /dev/disk0s1s2 /mnt2; nvram -c" | tee -a reboot.sh
     if [[ $1 == "aquila" ]]; then
         echo "mv /mnt1/System/Library/LaunchDaemons/com.apple.mDNSResponder.plist_ /mnt1/Library/LaunchDaemons/com.apple.mDNSResponder.plist" | tee -a reboot.sh
