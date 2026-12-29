@@ -4504,6 +4504,7 @@ ipsw_prepare_jailbreak() {
         esac
         case $device_target_vers in
             [543].* ) JBFiles+=("$jelbrek/cydiasubstrate5.tar");;
+            [6789].* | 10.* ) JBFiles+=("$jelbrek/mobilesubstrate.tar");;
         esac
         if [[ $target_vers_maj == 3 && $ipsw_install_cydia == 1 ]]; then
             JBFiles+=("$jelbrek/cydiahttpatch.tar")
@@ -5230,7 +5231,10 @@ ipsw_prepare_32bit() {
         fi
         case $device_target_vers in
             9.* ) JBFiles+=("$jelbrek/launchctl.tar");;
+        esac
+        case $device_target_vers in
             5.* ) JBFiles+=("$jelbrek/cydiasubstrate5.tar");;
+            [6789].* | 10.* ) JBFiles+=("$jelbrek/mobilesubstrate.tar");;
         esac
         if [[ $ipsw_openssh == 1 ]]; then
             cp $jelbrek/openssh.tar.gz $jelbrek/openssl.tar.gz .
@@ -6141,6 +6145,7 @@ ipsw_prepare_specialios7() {
             "$dir/hfsplus" rootfs.dec untar $jelbrek/nostash.tar
         fi
         "$dir/hfsplus" rootfs.dec untar $jelbrek/LukeZGD.tar
+        "$dir/hfsplus" rootfs.dec untar $jelbrek/mobilesubstrate.tar
 
         log "Target RootFS: untar jailbreak untether"
         "$dir/hfsplus" rootfs.dec untar $jelbrek/aquila_7_old.tar
@@ -6870,6 +6875,7 @@ ipsw_prepare_powder() {
         fi
         case $device_target_vers in
             5.* ) JBFiles+=("$jelbrek/cydiasubstrate5.tar");;
+            [6789].* | 10.* ) JBFiles+=("$jelbrek/mobilesubstrate.tar");;
         esac
         JBFiles+=("bootstrap.tar")
         if [[ $ipsw_install_cydia == 1 ]]; then
@@ -9120,6 +9126,7 @@ device_ramdisk() {
             fi
             case $vers in
                 [543]* ) device_send_rdtar cydiasubstrate5.tar;;
+                [6789]* | 10* ) device_send_rdtar mobilesubstrate.tar;;
             esac
             case $vers in
                 9.* ) device_send_rdtar launchctl.tar;;
