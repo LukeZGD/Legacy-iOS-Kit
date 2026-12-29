@@ -3909,13 +3909,7 @@ ipsw_preference_set() {
         9.3.[4321] | 9.3 | 9.[210]* | [8765432].* ) ipsw_canjailbreak=1;;
     esac
     if [[ $device_target_powder == 1 ]]; then
-        case $device_target_vers in
-        4.[10]* )
-            ipsw_canjailbreak=
-            ipsw_nojailbreak_message
-        ;;
-        * ) ipsw_canjailbreak=1;; # jailbroken by kernel patches
-        esac
+        ipsw_canjailbreak=1 # jailbroken by kernel patches, any target version
     elif [[ $device_type == "iPod2,1" && $ipsw_24o != 1 ]]; then
         case $device_target_vers in
         3.1* )
@@ -4448,9 +4442,23 @@ ipsw_prepare_jailbreak() {
     fi
     local JBFiles=()
     ipsw_xpwn_punchd=
+    # custom bootchains (powdersn0w, alloc8/24kpwn downgrades) boot a patched kernel, so no untether
+    local kjb=
+    if [[ $ipsw_jailbreak == 1 ]]; then
+        if [[ $device_target_powder == 1 ]]; then
+            kjb=1
+        elif [[ $1 == "old" && $device_type == "iPhone2,1" ]] ||
+             [[ $1 == "old" && $device_type == "iPod2,1" && ( $ipsw_24o == 1 || $device_target_vers != "3.1.3" ) ]]; then
+            case $device_target_vers in
+                $device_latest_vers | 4.1 ) :;;
+                * ) kjb=1;;
+            esac
+        fi
+    fi
+    ipsw_powder_fsjb=$kjb
 
     if [[ $ipsw_jailbreak == 1 ]]; then
-        case $device_target_vers in
+        [[ $kjb != 1 ]] && case $device_target_vers in
             6.*  ) JBFiles=("aquila_6.tar");;
             5.*  ) JBFiles=("g1lbertJB/${device_type}_${device_target_build}.tar");; # temporary measure for ios 5
             4.3* ) JBFiles=("aquila_4.tar");;
@@ -4477,7 +4485,7 @@ ipsw_prepare_jailbreak() {
         if [[ $ipsw_stashing != 1 ]]; then
             JBFiles+=("$jelbrek/nostash.tar")
         fi
-        case $device_target_vers in
+        [[ $kjb != 1 ]] && case $device_target_vers in
             4.2.[8761] )
                 if [[ $device_proc != 1 ]]; then
                     ipsw_xpwn_punchd=1
@@ -4547,6 +4555,19 @@ ipsw_prepare_jailbreak() {
 
     if [[ ! -e temp.ipsw ]]; then
         error "Failed to find custom IPSW. Please run the script again"
+    fi
+
+    if [[ $kjb == 1 ]]; then
+        local kc
+        for kc in $($unzip2 -Z1 "$ipsw_path.ipsw" | grep '^kernelcache'); do
+            log "Patch kernelcache (-a -j): $kc"
+            file_extract_from_archive "$ipsw_path.ipsw" $kc
+            mv $kc krnl.orig
+            ipsw_powder_kernel krnl.orig $kc -a -j
+            rm -f krnl.orig
+            zip -r0 temp.ipsw $kc
+            rm -f $kc
+        done
     fi
     ipsw_prepare_logos_add
     ipsw_bbreplace
@@ -7651,11 +7672,13 @@ ipsw_prepare_custom() {
         $device_latest_vers | 4.1 ) :;;
         3.0* )
             ipsw_prepare_patchcomp LLB
-            log "Patch Kernelcache"
-            file_extract_from_archive "$ipsw_path.ipsw" kernelcache.release.s5l8920x
-            mv kernelcache.release.s5l8920x kernelcache.orig
-            $bspatch kernelcache.orig kernelcache.release.s5l8920x ../resources/firmware/FirmwareBundles/Down_iPhone2,1_${device_target_vers}_${device_target_build}.bundle/kernelcache.release.patch
-            zip -r0 temp.ipsw kernelcache.release.s5l8920x
+            if [[ $ipsw_jailbreak != 1 ]]; then # the jailbreak kernel is already patched with -a -j
+                log "Patch Kernelcache"
+                file_extract_from_archive "$ipsw_path.ipsw" kernelcache.release.s5l8920x
+                mv kernelcache.release.s5l8920x kernelcache.orig
+                $bspatch kernelcache.orig kernelcache.release.s5l8920x ../resources/firmware/FirmwareBundles/Down_iPhone2,1_${device_target_vers}_${device_target_build}.bundle/kernelcache.release.patch
+                zip -r0 temp.ipsw kernelcache.release.s5l8920x
+            fi
         ;;
         * )
             ipsw_prepare_patchcomp LLB
