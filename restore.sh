@@ -2309,6 +2309,7 @@ device_dfuhelper() {
         device_find_all "$arg1"
         status=$?
         if [[ $status == $target_code ]]; then
+            echo
             log "Found device in $mode_name mode."
             device_mode="$mode_name"
             found_dfu=1
@@ -8692,11 +8693,10 @@ device_ramdisk() {
         fi
         log "Patch iBSS"
         "$dir/reimagine" iBSS.dec iBSS.raw -r
-        "$dir/kairos" iBSS.raw iBSS.patched --rsa --debug -b "$device_bootargs"
-        "$dir/reimagine" iBSS.patched iBSS -t iBSS.dec
         if [[ $build_id == "7"* || $build_id == "8"* ]] && [[ $device_type != "iPad"* ]]; then
-            :
+            "$dir/kairos" iBSS.raw iBSS.patched --rsa --debug -b "$device_bootargs"
         else
+            "$dir/kairos" iBSS.raw iBSS.patched --rsa
             log "Patch iBEC"
             "$dir/reimagine" iBEC.dec iBEC.raw -r
             if [[ $1 == "justboot" ]]; then
@@ -8706,6 +8706,7 @@ device_ramdisk() {
             fi
             "$dir/reimagine" iBEC.patched iBEC -t iBEC.dec
         fi
+        "$dir/reimagine" iBSS.patched iBSS -t iBSS.dec
     fi
 
     if [[ $device_argmode == "none" ]]; then
