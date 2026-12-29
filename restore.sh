@@ -14021,7 +14021,7 @@ main() {
         rm -f ../saved/ping_res.txt
         for i in "${try[@]}"; do
             log "Trying to ping: $i"
-            ping -c1 $timeout "$i" &>> ../saved/ping_res.txt
+            ping -c1 $timeout "$i" >> ../saved/ping_res.txt 2>&1
             check=${PIPESTATUS[0]}
             if [[ $check == 0 ]]; then
                 break
