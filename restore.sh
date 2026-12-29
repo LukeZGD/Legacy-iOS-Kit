@@ -3311,6 +3311,10 @@ ipsw_preference_menu() {
             fi
         fi
 
+        if [[ $ipsw_can_toggle_systempartition == 1 ]]; then
+            menu_items+=("System Partition Size (+$system_partition_add MB)")
+        fi
+
         if [[ $ipsw_jailbreak == 1 ]]; then
             # if [[ $ipsw_can_toggle_cydia == 1 ]]; then
             #     if [[ $ipsw_install_cydia == 1 ]]; then
@@ -3377,6 +3381,7 @@ ipsw_preference_menu() {
             "[ ] Memory Option"         ) ipsw_memory=1;;
             "[x] Verbose Boot"          ) ipsw_verbose=0;;
             "[ ] Verbose Boot"          ) ipsw_verbose=1;;
+            "System Partition Size"*    ) ipsw_preference_systempartition;;
             "[x] Cydia Stashing"        ) ipsw_stashing=;;
             "[ ] Cydia Stashing"        ) ipsw_stashing=1;;
             "[x] Install Cydia" )
@@ -3450,6 +3455,10 @@ ipsw_preference_apply() {
             log "Verbose boot option disabled by user."
     }
 
+    if [[ $ipsw_can_toggle_systempartition == 1 ]]; then
+        log "System partition size: +$system_partition_add MB"
+    fi
+
     if [[ $ipsw_install_cydia != 1 && $ipsw_stashing == 1 ]]; then
         warn "Cydia is required for stashing. Disabling stashing."
         ipsw_stashing=
@@ -3519,6 +3528,14 @@ ipsw_preference_help() {
         echo
     fi
 
+    if [[ $ipsw_can_toggle_systempartition == 1 ]]; then
+        print "System Partition Size"
+        print "* Sets how much additional space (in MB) to add to the system partition when creating the custom IPSW."
+        print "* Minimum value: 50 MB. Default value: 500 MB."
+        print "* Current value: +$system_partition_add MB"
+        echo
+    fi
+
     if [[ $ipsw_can_toggle_stashing == 1 ]]; then
         print "Cydia Stashing"
         print "* When enabled, Cydia will move some components to the data partition on its first run."
@@ -3552,6 +3569,28 @@ ipsw_preference_help() {
     fi
 
     pause
+}
+
+ipsw_preference_systempartition() {
+    local value
+
+    input "System Partition Size"
+    print "* Sets how much additional space (in MB) to add to the system partition when creating the custom IPSW."
+    print "* Minimum value: 50 MB. Default value: 500 MB."
+    print "* Current value: +$system_partition_add MB"
+    echo
+
+    while true; do
+        read -r -p "$(input "Enter value in MB (minimum 50, leave blank to cancel): ")" value || return
+        [[ -z $value ]] && return
+        if [[ $value =~ ^[1-9][0-9]*$ ]] && (( value >= 50 )); then
+            system_partition_add=$value
+            log "System partition size set to: +$system_partition_add MB"
+            echo
+            return
+        fi
+        warn "Invalid value: $value. Must be a number of 50 or greater."
+    done
 }
 
 ipsw_debs_validate() {
@@ -3693,7 +3732,9 @@ ipsw_preference_reset() {
     ipsw_can_toggle_openssh=
     ipsw_can_toggle_debs=
     ipsw_can_toggle_actrec=
+    ipsw_can_toggle_systempartition=
 
+    system_partition_add=500
     [[ $ipsw_cli_jailbreak == 1 ]] || ipsw_jailbreak=
     [[ $ipsw_cli_hacktivate == 1 ]] || ipsw_hacktivate=
     [[ $ipsw_cli_memory == 1 ]] || ipsw_memory=
@@ -3720,6 +3761,7 @@ ipsw_preference_set() {
     local ipsw_can_toggle_openssh
     local ipsw_can_toggle_debs
     local ipsw_can_toggle_actrec
+    local ipsw_can_toggle_systempartition
 
     # sets ipsw variables: ipsw_jailbreak, ipsw_memory, ipsw_verbose
     case $device_latest_vers in
@@ -3922,10 +3964,13 @@ ipsw_preference_set() {
         ipsw_can_toggle_actrec=1
     fi
 
+    ipsw_can_toggle_systempartition=1
+
     if [[ $ipsw_can_toggle_jailbreak == 1 ]] ||
        [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_hacktivate == 1 ]] ||
        [[ $ipsw_can_toggle_memory == 1 ]] ||
        [[ $ipsw_can_toggle_verbose == 1 ]] ||
+       [[ $ipsw_can_toggle_systempartition == 1 ]] ||
        [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_stashing == 1 && $ipsw_install_cydia == 1 ]] ||
        [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_cydia == 1 ]] ||
        [[ $ipsw_jailbreak == 1 && $ipsw_can_toggle_melder == 1 ]] ||
