@@ -11583,9 +11583,9 @@ menu_ipsw() {
                 local lo=6.0
                 local hi=9.3.5
                 case $device_type in
-                    iPhone3,1 ) lo=4.0; hi=7.1.1;;
-                    iPhone3,2 ) lo=6.0; hi=7.1.1;;
-                    iPhone3,3 ) lo=4.2.6; hi=7.1.1;;
+                    iPhone3,1 ) lo=4.0; hi=7.1.2;;
+                    iPhone3,2 ) lo=6.0; hi=7.1.2;;
+                    iPhone3,3 ) lo=4.2.6; hi=7.1.2;;
                     iPhone4,1 ) lo=5.0;;
                     iPad2,[123] ) lo=4.3;;
                     iPad2,4 | iPad3,[123] ) lo=5.1;;
@@ -12313,16 +12313,6 @@ menu_ipsw_browse() {
                 fi
                 pause
                 return
-            elif [[ $device_target_build == "$device_base_build" ]]; then
-                log "The base version and the target version cannot be the same."
-                device_target_vers=
-                device_target_build=
-                device_base_vers=
-                device_base_build=
-                ipsw_path=
-                ipsw_base_path=
-                pause
-                return
             fi
             ipsw_verify "$newpath" "$device_base_build" base
             if [[ $? != 0 ]]; then
@@ -12334,24 +12324,6 @@ menu_ipsw_browse() {
         *"powdersn0w"* )
             if [[ $device_target_build == "14"* ]]; then
                 log "Selected IPSW ($device_target_vers) is not supported as target version."
-                pause
-                return
-            elif [[ $device_target_build == "11D257" && $device_type == "iPhone3,"* ]] ||
-                 [[ $device_target_build == "9B206" && $device_proc == 4 && $device_type != "iPhone3,"* ]]; then
-                log "Selected IPSW ($device_target_vers) is not supported as target version. You need to select it as the base IPSW."
-                device_target_vers=
-                device_target_build=
-                ipsw_path=
-                pause
-                return
-            elif [[ $device_target_build == "$device_base_build" ]]; then
-                log "The base version and the target version cannot be the same."
-                device_target_vers=
-                device_target_build=
-                device_base_vers=
-                device_base_build=
-                ipsw_path=
-                ipsw_base_path=
                 pause
                 return
             fi
