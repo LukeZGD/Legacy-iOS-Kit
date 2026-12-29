@@ -3000,6 +3000,23 @@ device_fw_key_server() {
     done
 }
 
+ipsw_bm_identity() {
+    # usage: ipsw_bm_identity <BuildManifest.plist>
+    # prints the index of the first build identity for this device, 0 if none match (single-device manifests)
+    local identity=0
+    local class
+    while true; do
+        class=$($PlistBuddy -c "Print BuildIdentities:$identity:Info:DeviceClass" "$1" 2>/dev/null | tr -d '"')
+        if [[ -z $class ]]; then
+            identity=0
+            break
+        fi
+        [[ $class == "${device_model}ap" ]] && break
+        identity=$((identity + 1))
+    done
+    echo "$identity"
+}
+
 device_fw_key_check() {
     # check and download keys for device_target_build, then set the variable device_fw_key (or device_fw_key_base)
     local key
@@ -3897,6 +3914,7 @@ ipsw_preference_set() {
             ipsw_canjailbreak=
             ipsw_nojailbreak_message
         ;;
+        * ) ipsw_canjailbreak=1;; # jailbroken by kernel patches
         esac
     elif [[ $device_type == "iPod2,1" && $ipsw_24o != 1 ]]; then
         case $device_target_vers in
@@ -3923,25 +3941,13 @@ ipsw_preference_set() {
         esac
     fi
 
-    # make jailbreak option enabled for all of 8.x-9.x if the restore is a powdersn0w one.
-    # also, exit this function if ipsw_canjailbreak is not set to 1 and/or other options will not be used.
-    local jbpowder
-    if [[ $device_target_powder == 1 ]]; then
-        case $device_target_vers in
-            [98]* )
-                ipsw_canjailbreak=1
-                ipsw_jailbreak=1
-                jbpowder=1
-                log "iOS 8.x-9.x powdersn0w detected. Enabling jailbreak option"
-            ;;
-        esac
-    elif [[ $device_target_other == 1 && $ipsw_canjailbreak != 1 && $ipsw_nskip != 1 ]]; then
+    # exit this function if ipsw_canjailbreak is not set to 1 and/or other options will not be used.
+    if [[ $device_target_powder != 1 && $device_target_other == 1 && $ipsw_canjailbreak != 1 && $ipsw_nskip != 1 ]]; then
         return
     fi
 
-    # detect certain ios betas now. for ios 8, disable betas 1 and 2 since powdersn0w cant patch the kernels for those.
-    # for betas below ios 6, disable the jailbreak option, its not supported since (currently) no patchfinders used there and stuff.
-    if [[ $ipsw_isbeta == 1 ]]; then
+    # the untethers have no offsets for ios 8 betas 1-2 and betas below ios 6; powdersn0w jailbreaks are kernel patches instead
+    if [[ $ipsw_isbeta == 1 && $device_target_powder != 1 ]]; then
         case $device_target_vers in
             8* )
                 if [[ $device_target_build == "12A4265u" || $device_target_build == "12A4297e" ]]; then
@@ -3964,8 +3970,6 @@ ipsw_preference_set() {
 
     if [[ $ipsw_fourthree == 1 ]]; then
         ipsw_jailbreak=1
-    elif [[ $jbpowder == 1 ]]; then
-        :
     elif [[ $ipsw_cli_jailbreak == 1 ]]; then
         [[ $ipsw_configured_options != 1 && $ipsw_jailbreak == 1 ]] &&
             warn "Jailbreak flag detected, jailbreak option enabled by user."
@@ -3978,24 +3982,9 @@ ipsw_preference_set() {
         ipsw_can_toggle_hacktivate=1
     fi
 
+    # only SundanceInH2A uses this
     ipsw_canmemory=
-    case $device_type in
-        iPhone2,1 | iPod2,1 ) ipsw_canmemory=1;;
-        iPad[23],[23] ) ipsw_canmemory=1;;
-        iPhone3,1 | iPad1,1 | iPad2* | iPod[34],1 )
-            case $device_target_vers in
-                [34]* ) ipsw_canmemory=1;;
-            esac
-        ;;
-    esac
-
-    if [[ -n $device_type_special && $target_vers_maj == 7 ]]; then
-        ipsw_canmemory=
-    elif [[ $device_proc == 6 && $target_vers_maj == 10 ]]; then
-        ipsw_canmemory=
-    elif [[ $device_target_powder == 1 || $device_target_tethered == 1 ||
-          $ipsw_jailbreak == 1 || $ipsw_gasgauge_patch == 1 || $ipsw_nskip == 1 ||
-          $device_type == "$device_disable_bbupdate" || $ipsw_actrec == 1 ]]; then
+    if [[ -n $device_type_special && $target_vers_maj != 7 ]]; then
         ipsw_canmemory=1
     fi
 
@@ -4624,9 +4613,7 @@ ipsw_prepare_keys() {
             if [[ -n $iv && -n $key ]]; then
                 echo "<key>IV</key><string>$iv</string><key>Key</key><string>$key</string>" >> $NewPlist
             fi
-            if [[ $ipsw_prepare_usepowder == 1 ]]; then
-                echo "<key>Patch</key><true/>" >> $NewPlist
-            elif [[ -s $FirmwareBundle/$comp.${device_model}ap.RELEASE.patch ]]; then
+            if [[ -s $FirmwareBundle/$comp.${device_model}ap.RELEASE.patch ]]; then
                 echo "<key>Patch</key><string>$comp.${device_model}ap.RELEASE.patch</string>" >> $NewPlist
             elif [[ -s $FirmwareBundle/$comp.${device_model}.RELEASE.patch ]]; then
                 echo "<key>Patch</key><string>$comp.${device_model}.RELEASE.patch</string>" >> $NewPlist
@@ -4654,9 +4641,7 @@ ipsw_prepare_keys() {
 
         "KernelCache" )
             echo "<key>$comp</key><dict><key>File</key><string>$name</string><key>IV</key><string>$iv</string><key>Key</key><string>$key</string>" >> $NewPlist
-            if [[ $ipsw_prepare_usepowder == 1 ]]; then
-                echo "<key>Patch</key><true/>" >> $NewPlist
-            elif [[ -e $FirmwareBundle/kernelcache.release.patch ]]; then
+            if [[ -e $FirmwareBundle/kernelcache.release.patch ]]; then
                 echo "<key>Patch</key><string>kernelcache.release.patch</string>" >> $NewPlist
             fi
         ;;
@@ -4674,114 +4659,6 @@ ipsw_prepare_keys() {
         echo "<key>Decrypt</key><true/>" >> $NewPlist
     fi
     echo "</dict>" >> $NewPlist
-}
-
-ipsw_prepare_paths() {
-    local comp="$1"
-    local getcomp="$1"
-    case $comp in
-        "BatteryPlugin"             ) getcomp="GlyphPlugin";;
-        "NewAppleLogo"              ) getcomp="AppleLogo";;
-        "NewRecoveryMode"           ) getcomp="RecoveryMode";;
-        "NewiBoot"                  ) getcomp="iBoot";;
-    esac
-
-    local getcomp_bm="$getcomp"
-    case $getcomp in
-        "GlyphPlugin"    ) getcomp_bm="BatteryPlugin";;
-        "RestoreRamdisk" ) getcomp_bm="RestoreRamDisk";;
-    esac
-
-    local fw_key="$device_fw_key"
-    if [[ $2 == "base" ]]; then
-        fw_key="$device_fw_key_base"
-    fi
-
-    local name
-    local name_bm
-    [[ $getcomp != "manifest" && -s BuildManifest.plist ]] && name_bm=$($PlistBuddy -c "Print BuildIdentities:0:Manifest:$getcomp_bm:Info:Path" BuildManifest.plist | tr -d '"')
-    if [[ -n $name_bm ]]; then
-        name=$(basename $name_bm)
-    else
-        name=$(echo $fw_key | $jq -j '.keys[] | select(.image == "'$getcomp'") | .filename')
-    fi
-    [[ $name == *".dmg" ]] && name="${name%%.dmg*}.dmg"
-    if [[ -z $name && $getcomp != "manifest" ]]; then
-        error "Issue with firmware keys: Failed getting $getcomp. Check The Apple Wiki or your wikiproxy"
-    fi
-
-    local str="<key>$comp</key><dict><key>File</key><string>$all_flash/"
-    local str2
-    if [[ $2 == "target" ]]; then
-        case $comp in
-            "AppleLogo" ) str2="${name/applelogo/applelogo7}";;
-            "RecoveryMode" ) str2="${name/recoverymode/recoverymode7}";;
-            "NewiBoot" ) str2="${name/iBoot/iBoot2}";;
-        esac
-        case $comp in
-            "AppleLogo" | "RecoveryMode" )
-                str+="$str2"
-                echo "$str2" >> $FirmwareBundle/manifest
-            ;;
-            "NewiBoot" )
-                if [[ $device_type != "iPad1,1" ]]; then
-                    str+="$str2"
-                    echo "$str2" >> $FirmwareBundle/manifest
-                fi
-            ;;
-            "manifest" ) str+="manifest";;
-            * ) str+="$name";;
-        esac
-    else
-        str+="$name"
-    fi
-    str+="</string>"
-
-    if [[ $comp == "NewiBoot" ]]; then
-        local iv=$(echo $fw_key | $jq -j '.keys[] | select(.image == "'$getcomp'") | .iv')
-        local key=$(echo $fw_key | $jq -j '.keys[] | select(.image == "'$getcomp'") | .key')
-        str+="<key>IV</key><string>$iv</string><key>Key</key><string>$key</string>"
-    elif [[ $comp == "manifest" ]]; then
-        str+="<key>manifest</key><string>manifest</string>"
-    fi
-
-    echo "$str</dict>" >> $NewPlist
-}
-
-ipsw_prepare_config() {
-    # usage: ipsw_prepare_config [jailbreak (true/false)] [needpref (true/false)]
-    # creates config file to FirmwareBundles/config.plist
-    local bootargs_enabled="false"
-    local bootargs="$device_bootargs_default"
-    if [[ $ipsw_verbose == 1 ]]; then
-        bootargs_enabled="true"
-        bootargs="pio-error=0 -v"
-    fi
-    if [[ -n $device_bootargs ]]; then
-        bootargs_enabled="true"
-        bootargs+=" $device_bootargs"
-    fi
-    if [[ $ipsw_prepare_usepowder == 1 && $1 != "true" ]]; then
-        bootargs_enabled="false" # patch_iboot adds them to the installed iboot instead
-    fi
-    log "Preparing config file"
-    echo "<plist>
-<dict>
-    <key>FilesystemJailbreak</key>
-    <$1/>
-    <key>needPref</key>
-    <$2/>
-    <key>iBootPatches</key>
-    <dict>
-        <key>debugEnabled</key>
-        <false/>
-        <key>bootArgsInjection</key>
-        <$bootargs_enabled/>
-        <key>bootArgsString</key>
-        <string>$bootargs</string>
-    </dict>
-</dict>
-</plist>" | tee FirmwareBundles/config.plist
 }
 
 ipsw_prepare_systemversion() {
@@ -5062,37 +4939,11 @@ ipsw_prepare_bundle() {
     local vers="$device_target_vers"
     local build="$device_target_build"
     local root_size=1000
-    local daibutsu
     FirmwareBundle="FirmwareBundles/"
-    if [[ $1 == "daibutsu" ]]; then
-        daibutsu=1
-    fi
 
     mkdir -p FirmwareBundles
-    if [[ $1 == "base" ]]; then
-        ipsw_p="$ipsw_base_path"
-        key="$device_fw_key_base"
-        vers="$device_base_vers"
-        build="$device_base_build"
-        FirmwareBundle+="BASE_"
-    elif [[ $1 == "target" ]]; then
-        if [[ $ipsw_jailbreak == 1 ]]; then
-            case $vers in
-                [689]* ) ipsw_prepare_config true true;;
-                * ) ipsw_prepare_config false true;;
-            esac
-        else
-            ipsw_prepare_config false true
-        fi
-    elif [[ $ipsw_jailbreak == 1 ]]; then
-        ipsw_prepare_config false true
-    else
-        ipsw_prepare_config false false
-    fi
     local FirmwareBundle2="../resources/firmware/FirmwareBundles/Down_${device_type}_${vers}_${build}.bundle"
-    if [[ $ipsw_prepare_usepowder == 1 ]]; then
-        FirmwareBundle2=
-    elif [[ -d $FirmwareBundle2 ]]; then
+    if [[ -d $FirmwareBundle2 ]]; then
         FirmwareBundle+="Down_"
     fi
     FirmwareBundle+="${device_type}_${vers}_${build}.bundle"
@@ -5155,29 +5006,9 @@ ipsw_prepare_bundle() {
         printf ".%s" "$device_model" >> $NewPlist
     fi
     echo ".plist</string>" >> $NewPlist
-    if [[ $1 == "base" ]]; then
-        echo "<key>SHA1</key><string>$device_base_sha1</string>" >> $NewPlist
-    else
-        echo "<key>SHA1</key><string>$device_target_sha1</string>" >> $NewPlist
-    fi
+    echo "<key>SHA1</key><string>$device_target_sha1</string>" >> $NewPlist
 
-    if [[ $1 == "base" ]]; then
-        ipsw_prepare_powder_exploit
-        echo "<key>RamdiskExploit</key><dict>" >> $NewPlist
-        echo "<key>exploit</key><string>$device_powder_exploit</string>" >> $NewPlist
-        echo "<key>inject</key><string>partition</string></dict>" >> $NewPlist
-    elif [[ $1 == "target" ]]; then
-        echo "<key>FilesystemPackage</key><dict><key>bootstrap</key><string/>" >> $NewPlist
-        case $vers in
-            [89].* ) echo "<key>package</key><string>src/ios9.tar</string>" >> $NewPlist;;
-        esac
-        # dummy "ios" file
-        printf "</dict><key>RamdiskPackage</key><dict><key>package</key><string>src/bin.tar</string><key>ios</key><string>ios" >> $NewPlist
-        [[ $ipsw_jailbreak == 1 ]] && printf "%s" "${vers:0:1}" >> "$NewPlist"
-        echo "</string></dict>" >> $NewPlist
-    elif [[ $ipsw_prepare_usepowder == 1 ]]; then
-        echo "<key>FilesystemPackage</key><dict/><key>RamdiskPackage</key><dict/>" >> $NewPlist
-    elif [[ $ipsw_isbeta == 1 && $ipsw_prepare_usepowder != 1 ]]; then
+    if [[ $ipsw_isbeta == 1 ]]; then
         warn "iOS 4.1 beta or older detected. Attempting workarounds"
         cp $FirmwareBundle2/* $FirmwareBundle
         echo "<key>RamdiskPatches</key><dict/>" >> $NewPlist
@@ -5214,16 +5045,7 @@ ipsw_prepare_bundle() {
     fi
     echo "</dict>" >> $NewPlist
 
-    if [[ $1 == "base" ]]; then
-        echo "<key>Firmware</key><dict/>" >> $NewPlist
-    elif [[ $1 == "target" && $vers == "4."* ]]; then
-        echo "<key>Firmware</key><dict>" >> $NewPlist
-        ipsw_prepare_keys iBSS $1
-        ipsw_prepare_keys RestoreDeviceTree $1
-        ipsw_prepare_keys RestoreKernelCache $1
-        ipsw_prepare_keys RestoreRamdisk $1
-        echo "</dict>" >> $NewPlist
-    elif [[ $ipsw_isbeta_needspatch == 1 ]]; then
+    if [[ $ipsw_isbeta_needspatch == 1 ]]; then
         echo "<key>FirmwarePatches</key><dict>" >> $NewPlist
         ipsw_prepare_keys RestoreDeviceTree $1
         ipsw_prepare_keys RestoreKernelCache $1
@@ -5235,11 +5057,7 @@ ipsw_prepare_bundle() {
         ipsw_prepare_keys iBEC
         ipsw_prepare_keys RestoreRamdisk
     else
-        if [[ $ipsw_prepare_usepowder == 1 ]]; then
-            echo "<key>Firmware</key><dict>" >> $NewPlist
-        else
-            echo "<key>FirmwarePatches</key><dict>" >> $NewPlist
-        fi
+        echo "<key>FirmwarePatches</key><dict>" >> $NewPlist
         ipsw_prepare_keys iBSS $1
         # ios 4 and lower do not need ibec patches. the exception is the ipad lineup
         if [[ $vers != "3."* && $vers != "4."* ]] || [[ $device_type == "iPad1,1" || $device_type == "iPad2"* ]]; then
@@ -5249,12 +5067,7 @@ ipsw_prepare_bundle() {
             ipsw_prepare_keys RestoreDeviceTree $1
         fi
 
-        if [[ $1 == "target" ]]; then
-            case $vers in
-                [57]* ) ipsw_prepare_keys RestoreKernelCache $1;;
-                * ) ipsw_prepare_keys KernelCache $1;;
-            esac
-        elif [[ $ipsw_24o == 1 || $device_target_vers == "8.4.4" || $device_target_vers == "3.0"* ]]; then
+        if [[ $ipsw_24o == 1 || $device_target_vers == "8.4.4" || $device_target_vers == "3.0"* ]]; then
             : # skip restorekernelcache for these
         elif (( target_vers_maj >= 3 )); then
             ipsw_prepare_keys RestoreKernelCache $1
@@ -5292,49 +5105,6 @@ ipsw_prepare_bundle() {
         echo "</dict>" >> $NewPlist
     fi
 
-    if [[ $1 == "base" ]]; then
-        echo "<key>FirmwarePath</key><dict>" >> $NewPlist
-        ipsw_prepare_paths AppleLogo $1
-        ipsw_prepare_paths BatteryCharging0 $1
-        ipsw_prepare_paths BatteryCharging1 $1
-        ipsw_prepare_paths BatteryFull $1
-        ipsw_prepare_paths BatteryLow0 $1
-        ipsw_prepare_paths BatteryLow1 $1
-        ipsw_prepare_paths BatteryPlugin $1
-        ipsw_prepare_paths RecoveryMode $1
-        ipsw_prepare_paths LLB $1
-        ipsw_prepare_paths iBoot $1
-        echo "</dict>" >> $NewPlist
-    elif [[ $1 == "target" ]]; then
-        echo "<key>FirmwareReplace</key><dict>" >> $NewPlist
-        ipsw_prepare_paths AppleLogo $1
-        ipsw_prepare_paths NewAppleLogo $1
-        ipsw_prepare_paths BatteryCharging0 $1
-        ipsw_prepare_paths BatteryCharging1 $1
-        ipsw_prepare_paths BatteryFull $1
-        ipsw_prepare_paths BatteryLow0 $1
-        ipsw_prepare_paths BatteryLow1 $1
-        ipsw_prepare_paths BatteryPlugin $1
-        ipsw_prepare_paths RecoveryMode $1
-        ipsw_prepare_paths NewRecoveryMode $1
-        ipsw_prepare_paths LLB $1
-        ipsw_prepare_paths iBoot $1
-        ipsw_prepare_paths NewiBoot $1
-        ipsw_prepare_paths manifest $1
-        echo "</dict>" >> $NewPlist
-    fi
-
-    if [[ $daibutsu == 1 ]]; then
-        if [[ $ipsw_prepare_usepowder == 1 ]]; then
-            echo "<key>RamdiskPackage2</key>" >> $NewPlist
-        else
-            echo "<key>RamdiskPackage</key>" >> $NewPlist
-        fi
-        echo "<string>./bin.tar</string><key>RamdiskReboot</key><string>./reboot.sh</string><key>UntetherPath</key><string>./untether.tar</string>" >> $NewPlist
-        local hwmodel="$(tr '[:lower:]' '[:upper:]' <<< ${device_model:0:1})${device_model:1}"
-        echo "<key>hwmodel</key><string>$hwmodel</string>" >> $NewPlist
-    fi
-
     echo "</dict></plist>" >> $NewPlist
     cat $NewPlist
 }
@@ -5354,9 +5124,12 @@ ipsw_prepare_atv() {
 }
 
 ipsw_prepare_32bit() {
-    local ExtraArgs
-    local daibutsu
+    local tars=()
     local JBFiles=()
+    local kjb=
+    ipsw_powder_daibutsu=
+    ipsw_powder_punchd=
+    [[ $ipsw_jailbreak == 1 && $device_target_powder == 1 ]] && kjb=1
     # redirect to ipsw_prepare_jailbreak for 4.1 and lower
     case $device_target_vers in
         [23]* | 4.[01]* ) ipsw_prepare_jailbreak $1; return;;
@@ -5380,15 +5153,13 @@ ipsw_prepare_32bit() {
     if [[ -s "$ipsw_custom.ipsw" ]]; then
         log "Found existing Custom IPSW. Skipping IPSW creation."
         return
-    elif [[ $ipsw_jailbreak == 1 && $ipsw_everuntether != 1 && $device_type != AppleTV[23]* ]]; then
+    elif [[ $ipsw_jailbreak == 1 && $kjb != 1 && $ipsw_everuntether != 1 && $device_type != AppleTV[23]* ]]; then
         if [[ $target_vers_maj == 8 ]]; then
-            daibutsu="daibutsu"
-            ExtraArgs+=" -daibutsu"
+            ipsw_powder_daibutsu=1
             cp $jelbrek/daibutsu/bin.tar $jelbrek/daibutsu/untether.tar .
             ipsw_prepare_rebootsh
         elif [[ $target_vers_maj == 7 ]]; then
-            daibutsu="daibutsu"
-            ExtraArgs+=" -daibutsu"
+            ipsw_powder_daibutsu=1
             cp $jelbrek/daibutsu/bin.tar .
             cp $jelbrek/aquila_7.tar untether.tar
             ipsw_prepare_rebootsh aquila
@@ -5400,21 +5171,13 @@ ipsw_prepare_32bit() {
         log "No need to create custom IPSW for non-jailbroken restores on $device_type-$device_target_build"
         return
     fi
-    ipsw_prepare_usepowder=1
     if [[ $ipsw_hacktivate == 1 ]]; then
         hacktivate_prepare
     fi
-
-    ipsw_prepare_bundle $daibutsu
-
-    if [[ $ipsw_memory == 1 ]]; then
-        ExtraArgs+=" -memory"
-    fi
-    ExtraArgs+=" -ramdiskgrow 10"
+    ipsw_powder_bbupdate=
     if [[ $device_use_bb != 0 && $device_type != "$device_disable_bbupdate" ]]; then
-        ExtraArgs+=" -bbupdate"
+        ipsw_powder_bbupdate=1
     fi
-    ExtraArgs+=" -S $system_partition_add"
 
     if [[ $ipsw_jailbreak == 1 && $device_type == AppleTV[23]* ]]; then
         ipsw_prepare_atv
@@ -5431,7 +5194,7 @@ ipsw_prepare_32bit() {
         fi
 
     elif [[ $ipsw_jailbreak == 1 ]]; then
-        case $device_target_vers in
+        [[ $kjb != 1 ]] && case $device_target_vers in
             9.3.[56] ) :;;
             9.*  ) JBFiles=("everuntether.tar");;
             6.*  ) JBFiles=("aquila_6.tar");;
@@ -5439,7 +5202,7 @@ ipsw_prepare_32bit() {
             4.3* ) JBFiles=("aquila_4.tar");;
             4.2.9 | 4.2.10 ) JBFiles=("aquila_4_cdma.tar");;
             4.2.[8761] )
-                ExtraArgs+=" -punchd"
+                ipsw_powder_punchd=1
                 JBFiles=("greenpois0n/${device_type}_${device_target_build}.tar")
             ;;
         esac
@@ -5501,16 +5264,16 @@ ipsw_prepare_32bit() {
 
     if [[ $ipsw_isbeta == 1 ]]; then
         ipsw_prepare_systemversion
-        ExtraArgs+=" systemversion.tar"
+        tars+=("systemversion.tar")
     fi
     if [[ $1 == "iboot" ]]; then
-        ExtraArgs+=" iBoot.tar"
+        tars+=("iBoot.tar")
     fi
     if [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
-        ExtraArgs+=" ../saved/$device_type/baseband-$device_ecid.tar"
+        tars+=("../saved/$device_type/baseband-$device_ecid.tar")
     fi
     if [[ $ipsw_actrec == 1 ]]; then
-        ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
+        tars+=("../saved/$device_type/activation-$device_ecid.tar")
     fi
     if [[ $device_type == "iPhone4,1" && $target_vers_maj == 5 && $device_type != "$device_disable_bbupdate" ]]; then
         # ios 5 looks for the personalized baseband firmware here, the restore writes it to the ios 6+ path
@@ -5520,31 +5283,31 @@ ipsw_prepare_32bit() {
         JBFiles+=("trek-personalized.tar")
     fi
     if [[ $hacktivate_dap == 1 ]]; then
-        ExtraArgs+=" $jelbrek/hacktivate_dap.tar"
-    elif [[ -s "$hacktivate_patch" ]]; then
-        cp "$hacktivate_patch" $FirmwareBundle/lockdownd.patch
+        tars+=("$jelbrek/hacktivate_dap.tar")
     fi
 
-    log "Preparing custom IPSW: $dir/powdersn0w $ipsw_path.ipsw temp.ipsw $ExtraArgs ${JBFiles[*]}"
-    "$dir/powdersn0w" "$ipsw_path.ipsw" temp.ipsw $ExtraArgs ${JBFiles[@]}
+    local bootargs="$device_bootargs_default"
+    if [[ $ipsw_verbose == 1 ]]; then
+        bootargs="pio-error=0 -v"
+    fi
+    [[ -n $device_bootargs ]] && bootargs+=" $device_bootargs"
+    ipsw_powder_bootargs="$bootargs"
+    ipsw_powder_fsjb=$kjb
+    ipsw_powder_single=1
+    ipsw_prepare_powder_build "${tars[@]}" "${JBFiles[@]}"
+    ipsw_powder_single=
 
     if [[ ! -e temp.ipsw ]]; then
         if [[ $platform == "macos" && $platform_arch == "arm64" ]]; then
             warn "Updating to macOS 12.6 or newer is recommended for Apple Silicon Macs to resolve issues."
         fi
-        error "Failed to find custom IPSW. Please run the script again" \
-              "* You may try selecting N for memory option"
+        error "Failed to find custom IPSW. Please run the script again"
     fi
 
     [[ $ipsw_fourthree == 1 ]] && ipsw_prepare_fourthree
     ipsw_bbreplace
-    if [[ $target_vers_maj == 4 && $device_target_powder != 1 ]]; then
-        ipsw_prepare_ios4patches
-        log "Add all to custom IPSW"
-        zip -r0 temp.ipsw Firmware/dfu/*
-    fi
 
-    mv temp.ipsw "$ipsw_custom.ipsw"
+    mv temp.ipsw "$ipsw_custom.ipsw" || error "Failed to save $ipsw_custom.ipsw."
 }
 
 replace_plist_data() {
@@ -5749,6 +5512,24 @@ ipsw_patch_kernel_ppn_reformat() {
     log "Patch kernelcache for newer PPN NAND signatures"
     ipsw_patch_kernel_img3 "$1" $(ipsw_ppn_reformat_flag) ||
         warn "Failed to patch kernelcache for newer PPN NAND signatures, restoring later hardware may fail."
+}
+
+ipsw_powder_restore_flags() {
+    # the restore kernel has no amfi/cs boot-args; the post-restore steps need LwVM writes and no sandbox (in -j)
+    # $1 is the restore kernel's version (default the target)
+    echo "-a"
+    case ${1:-$device_target_vers} in
+        9.* | 10.* ) echo "-j";;
+    esac
+    ipsw_ppn_reformat_flag
+}
+
+ipsw_powder_marker() {
+    # usage: ipsw_powder_marker <ramdisk>; iOS 8+ launchd skips /Library/LaunchDaemons, /jbloader makes reboot run /reloader
+    [[ $ipsw_powder_fsjb == 1 ]] && (( target_vers_maj >= 8 )) || return 0
+    printf "A" > jbloader
+    "$dir/hfsplus" "$1" add jbloader jbloader
+    rm -f jbloader
 }
 
 ipsw_prepare_later_nand() {
@@ -6256,14 +6037,9 @@ ipsw_prepare_specialios7() {
     if [[ $device_type == "iPod4,1" ]]; then # dra v6 to untether
         log "Adding exploit and partition stuff"
         ipsw_prepare_powder_exploit
-        ipsw_prepare_partition_script
         cp -R ../resources/firmware/src .
-        "$dir/hfsplus" ramdisk.dec untar src/bin.tar
-        "$dir/hfsplus" ramdisk.dec mv sbin/reboot sbin/reboot_
-        "$dir/hfsplus" ramdisk.dec add partition sbin/reboot
-        "$dir/hfsplus" ramdisk.dec chmod 755 sbin/reboot
-        "$dir/hfsplus" ramdisk.dec chown 0:0 sbin/reboot
-        "$dir/hfsplus" ramdisk.dec add $device_powder_exploit exploit
+        ipsw_prepare_reboot
+        ipsw_prepare_reboot_add ramdisk.dec
     fi
 
     log "Repack Restore Ramdisk"
@@ -6566,44 +6342,55 @@ ipsw_prepare_powder_exploit() {
     device_powder_exploit="src/target/$hw/$base_build/exploit"
 }
 
-ipsw_prepare_partition_script() {
-    local file="partition"
-    log "Preparing partition script"
-    if [[ $ipsw_powder_ramdiskH == 1 ]]; then
-        log "Using ramdiskH partition script"
-        cp ../resources/firmware/src/partition_iphone5 partition
-        return
-    fi
-    cp ../resources/firmware/src/partition .
-
-    if [[ $device_base_vers == "5."* ]]; then
-        local new_bs=64
+ipsw_prepare_reboot() {
+    # post-restore step: see resources/firmware/src/reboot.c, $1 is the target major version
+    local exploit_size=524288
+    local bootloader_size=0
+    local bootloader_first=0
+    local auto_boot=0
+    local boot_ramdisk="/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z/0/1/2/3/4/5/6/7/8/9/A/B/C/disk.dmg"
+    rm -f powder.conf bootloader
+    case $1 in
+        3 ) exploit_size=65536; auto_boot=1; boot_ramdisk=;;
+        4 ) bootloader_size=8388608; bootloader_first=1;;
+    esac
+    # ios 4 targets keep 512 KB like TwistedMind2 did, the smaller ios 5 base exploit is for 5+ targets
+    if [[ $device_base_vers == "5."* && $1 != 4 ]]; then
+        exploit_size=65536
         case $device_type in
-            iPad2,[123] | iPhone4,1 ) new_bs=128;;
+            iPad2,[123] | iPhone4,1 ) exploit_size=131072;;
         esac
-        local new_value=$((new_bs*1024))
-        new_bs="${new_bs}k"
-        log "Changing exploit size to $new_bs for iOS 5"
-        sed -i.bak 's|^Exploit_LastSector=.*|Exploit_LastSector="$(('"$new_value"'/$LogicalSector))"|' "$file"
-        sed -i.bak 's|^dd of=\$exploitDisk if=/exploit bs=.* count=1$|dd of=\$exploitDisk if=/exploit bs='"$new_bs"' count=1|' "$file"
     fi
-
     if [[ $device_base_vers == "5."* || $device_type == "iPhone3,1" ]] ||
        [[ $device_target_drav6 == 1 && $device_type == "iPhone4,1" ]]; then
-        log "Removing nvram boot-ramdisk"
-        sed -i.bak '/^nvram boot-ramdisk/d' "$file"
-        rm "$file.bak"
+        boot_ramdisk=
     fi
+    if [[ $ipsw_powder_ramdiskH == 1 ]]; then
+        # the exploit jumps to /iBEC on the bootloader partition
+        log "Preparing bootloader partition"
+        bootloader_size=8388608
+        boot_ramdisk="/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/disk.dmg"
+        cp src/bootloader.hfs bootloader
+        "$dir/hfsplus" bootloader grow $(( ($(wc -c < iBoot) + 2097151) / 1048576 * 1048576 ))
+        "$dir/hfsplus" bootloader add iBoot iBEC
+    fi
+    log "Preparing reboot: exploit $exploit_size, bootloader $bootloader_size, boot-ramdisk $boot_ramdisk"
+    printf "exploit_size=%s\nbootloader_size=%s\nbootloader_first=%s\nauto_boot=%s\nboot_ramdisk=%s\n" \
+        $exploit_size $bootloader_size $bootloader_first $auto_boot "$boot_ramdisk" > powder.conf
 }
 
-ipsw_prepare_reboot4() {
-    # prepare reboot4 binary: see resources/firmware/src/reboot4.c
-    local reboot4="src/reboot4" # with boot-ramdisk
-    if [[ $device_base_vers == "5."* || $device_type == "iPhone3,1" ]]; then
-        reboot4="src/reboot4_nbr" # no boot-ramdisk
+ipsw_prepare_reboot_add() {
+    local rd="$1"
+    if [[ ! -s $device_powder_exploit ]]; then
+        error "Failed to find the exploit image ($device_powder_exploit) for the restore ramdisk."
     fi
-    log "Preparing reboot4 binary: $reboot4"
-    cp $reboot4 partition
+    "$dir/hfsplus" "$rd" mv sbin/reboot sbin/reboot_
+    "$dir/hfsplus" "$rd" add src/reboot sbin/reboot
+    "$dir/hfsplus" "$rd" chmod 755 sbin/reboot
+    "$dir/hfsplus" "$rd" chown 0:0 sbin/reboot
+    "$dir/hfsplus" "$rd" add powder.conf powder.conf
+    [[ -s bootloader ]] && "$dir/hfsplus" "$rd" add bootloader bootloader
+    "$dir/hfsplus" "$rd" add $device_powder_exploit exploit
 }
 
 ipsw_prepare_multipatch() {
@@ -6730,7 +6517,13 @@ ipsw_prepare_multipatch() {
             ;;
             "Kernelcache" )
                 "$dir/reimagine" $name Downgrade/RestoreKernelCache $(img3_decrypt_args $name $iv $key)
-                ipsw_patch_kernel_ppn_reformat Downgrade/RestoreKernelCache
+                if [[ $device_target_powder == 1 ]]; then
+                    log "Patch restore kernelcache ($(echo $(ipsw_powder_restore_flags $vers)))"
+                    ipsw_patch_kernel_img3 Downgrade/RestoreKernelCache $(ipsw_powder_restore_flags $vers) ||
+                        error "Failed to patch the restore kernelcache."
+                else
+                    ipsw_patch_kernel_ppn_reformat Downgrade/RestoreKernelCache
+                fi
                 zip -r0 temp.ipsw Downgrade/RestoreKernelCache
             ;;
             * )
@@ -6798,41 +6591,29 @@ ipsw_prepare_multipatch() {
     "$dir/hfsplus" RestoreRamdisk.dec rm usr/local/share/restore/$options_plist
     "$dir/hfsplus" RestoreRamdisk.dec add options2.plist usr/local/share/restore/$options_plist
 
-    if [[ $target_vers_maj == 3 && $device_target_powder == 1 ]]; then
-        log "Adding exploit and reboot3"
+    if [[ $device_target_powder == 1 ]]; then
+        log "Adding exploit and reboot"
         rm -rf src
         cp -R ../resources/firmware/src .
-        ipsw_prepare_powder_exploit
-        "$dir/hfsplus" RestoreRamdisk.dec mv sbin/reboot sbin/reboot_
-        "$dir/hfsplus" RestoreRamdisk.dec add src/reboot3 sbin/reboot
-        "$dir/hfsplus" RestoreRamdisk.dec chmod 755 sbin/reboot
-        "$dir/hfsplus" RestoreRamdisk.dec chown 0:0 sbin/reboot
-        "$dir/hfsplus" RestoreRamdisk.dec add $device_powder_exploit exploit
-    elif [[ $device_target_powder == 1 ]]; then
-        local bin_tar="bin.tar"
-        log "Adding exploit and partition stuff"
-        rm -rf src
-        cp -R ../resources/firmware/src .
-        ipsw_prepare_powder_exploit
-        if [[ $target_vers_maj == 4 ]]; then
-            ipsw_prepare_reboot4
-            bin_tar="bin4.tar"
+        local powder_file
+        rm -f bootloader *.mp
+        for powder_file in powder.conf bootloader exploit jbloader; do
+            "$dir/hfsplus" ramdisk2.dec extract $powder_file $powder_file.mp >/dev/null 2>&1
+        done
+        if [[ -s powder.conf.mp ]]; then
+            # the builder's ramdisk already has these, carry them to the donor ramdisk
+            mv powder.conf.mp powder.conf
+            [[ -s bootloader.mp ]] && mv bootloader.mp bootloader
+            device_powder_exploit="exploit.mp"
+            ipsw_prepare_reboot_add RestoreRamdisk.dec
+            [[ -s jbloader.mp ]] && "$dir/hfsplus" RestoreRamdisk.dec add jbloader.mp jbloader
         else
-            ipsw_prepare_partition_script
+            ipsw_prepare_powder_exploit
+            ipsw_prepare_reboot $target_vers_maj
+            ipsw_prepare_reboot_add RestoreRamdisk.dec
+            ipsw_powder_marker RestoreRamdisk.dec
         fi
-        log "bin_tar: $bin_tar"
-        "$dir/hfsplus" RestoreRamdisk.dec untar src/$bin_tar
-        "$dir/hfsplus" RestoreRamdisk.dec mv sbin/reboot sbin/reboot_
-        "$dir/hfsplus" RestoreRamdisk.dec add partition sbin/reboot
-        "$dir/hfsplus" RestoreRamdisk.dec chmod 755 sbin/reboot
-        "$dir/hfsplus" RestoreRamdisk.dec chown 0:0 sbin/reboot
-        "$dir/hfsplus" RestoreRamdisk.dec add $device_powder_exploit exploit
-        # dummy "ios" file
-        if [[ $ipsw_jailbreak == 1 ]]; then
-            local ios="ios${device_target_vers:0:1}"
-            touch $ios
-            "$dir/hfsplus" RestoreRamdisk.dec add $ios $ios
-        fi
+        rm -f *.mp
     elif [[ $ipsw_jailbreak == 1 && $target_vers_maj == 8 && $ipsw_everuntether != 1 ]] ||
          [[ $ipsw_jailbreak == 1 && $target_vers_maj == 7 ]]; then
         # daibutsu/everpwnage haxx overwrite and aquila reboot.sh
@@ -6945,8 +6726,8 @@ ipsw_prepare_battery_images() {
     local battery_base_name
     local battery_target_name
     for battery_comp in BatteryCharging0 BatteryCharging1 BatteryFull BatteryLow0 BatteryLow1 BatteryCharging BatteryPlugin; do
-        battery_base_name=$($PlistBuddy -c "Print BuildIdentities:0:Manifest:$battery_comp:Info:Path" bm_base.plist 2>/dev/null | tr -d '"')
-        battery_target_name=$($PlistBuddy -c "Print BuildIdentities:0:Manifest:$battery_comp:Info:Path" bm_target.plist 2>/dev/null | tr -d '"')
+        battery_base_name=$($PlistBuddy -c "Print BuildIdentities:$(ipsw_bm_identity bm_base.plist):Manifest:$battery_comp:Info:Path" bm_base.plist 2>/dev/null | tr -d '"')
+        battery_target_name=$($PlistBuddy -c "Print BuildIdentities:$(ipsw_bm_identity bm_target.plist):Manifest:$battery_comp:Info:Path" bm_target.plist 2>/dev/null | tr -d '"')
         battery_base_name=$(basename "$battery_base_name")
         battery_target_name=$(basename "$battery_target_name")
 
@@ -6962,7 +6743,7 @@ ipsw_prepare_battery_images() {
         fi
 
         rm -f "$battery_base_name" "$battery_target_name"
-        file_extract_from_archive "$ipsw_base_path.ipsw" "$all_flash/$battery_base_name"
+        file_extract_from_archive "$ipsw_base_path.ipsw" "${all_flash_base:-$all_flash}/$battery_base_name"
         if [[ ! -s $battery_base_name ]]; then
             warn "Failed to extract base $battery_comp ($battery_base_name). Leaving existing image unchanged"
             continue
@@ -6976,9 +6757,8 @@ ipsw_prepare_battery_images() {
 }
 
 ipsw_prepare_ios4powder() {
-    local ExtraArgs
+    local tars=()
     local JBFiles=()
-    ipsw_prepare_usepowder=1
 
     if [[ -s "$ipsw_custom.ipsw" ]]; then
         log "Found existing Custom IPSW. Skipping IPSW creation."
@@ -6986,10 +6766,7 @@ ipsw_prepare_ios4powder() {
     fi
 
     if [[ $ipsw_jailbreak == 1 ]]; then
-        JBFiles=("aquila_4.tar" "fstab_old.tar" "cydiasubstrate5.tar" "bootstrap.tar")
-        for i in {0..2}; do
-            JBFiles[i]=$jelbrek/${JBFiles[$i]}
-        done
+        JBFiles=("$jelbrek/cydiasubstrate5.tar" "bootstrap.tar")
         if [[ $ipsw_install_cydia == 1 ]]; then
             JBFiles+=("$jelbrek/cydia.tar")
         fi
@@ -7014,24 +6791,22 @@ ipsw_prepare_ios4powder() {
         cp $jelbrek/bootstrap.tar.gz .
         gzip -d bootstrap.tar.gz
     fi
-    ExtraArgs+=" -S $system_partition_add"
 
-    ipsw_prepare_bundle base
-    ipsw_prepare_bundle target
+    device_fw_key_check
     ipsw_prepare_logos_convert
     cp -R ../resources/firmware/src .
-    ipsw_prepare_reboot4
-    rm src/bin.tar
-    mv src/bin4.tar src/bin.tar
-    ipsw_prepare_config false true
-    if [[ $ipsw_memory == 1 ]]; then
-        ExtraArgs+=" -memory"
-    fi
+    ipsw_prepare_powder_exploit
+    ipsw_prepare_reboot 4
+    ipsw_powder_daibutsu=
+    ipsw_powder_punchd=
+    ipsw_powder_bbupdate=
+    ipsw_powder_fsjb=
+    [[ $ipsw_jailbreak == 1 ]] && ipsw_powder_fsjb=1
     if [[ $ipsw_actrec == 1 ]]; then
-        ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
+        tars+=("../saved/$device_type/activation-$device_ecid.tar")
     fi
 
-    local ExtraArr=("--boot-partition" "--boot-ramdisk")
+    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--debug")
     if [[ $device_type != "iPad1,1" ]]; then
         ExtraArr+=("--retag" "logo" "logb" "--retag" "recm" "recb")
     fi
@@ -7044,82 +6819,434 @@ ipsw_prepare_ios4powder() {
         bootargs="pio-error=0 -v"
     fi
     [[ -n $device_bootargs ]] && bootargs+=" $device_bootargs"
-    bootargs+=" $device_bootargs_csbypass"
-    ExtraArr+=("--debug" "-b" "$bootargs")
+    ipsw_powder_bootargs="$bootargs"
+    ExtraArr+=("-b" "$bootargs")
     patch_iboot "${ExtraArr[@]}"
 
-    tar -rvf src/bin.tar iBoot
+    rm -f ibob.img3
     if [[ $device_type == "iPad1,1" ]]; then
         cp iBoot iBEC
         tar -cvf iBoot.tar iBEC
-        ExtraArgs+=" iBoot.tar"
+        tars+=("iBoot.tar")
+    else
+        cp iBoot ibob.img3
     fi
     if [[ $ipsw_isbeta == 1 ]]; then
         ipsw_prepare_systemversion
-        ExtraArgs+=" systemversion.tar"
+        tars+=("systemversion.tar")
     fi
     if [[ $ipsw_hacktivate == 1 ]]; then
         hacktivate_prepare
-        cp "$hacktivate_patch" $FirmwareBundle/lockdownd.patch
     fi
 
-    log "Preparing custom IPSW: $dir/powdersn0w $ipsw_path.ipsw temp.ipsw -base $ipsw_base_path.ipsw $ExtraArgs ${JBFiles[*]}"
-    "$dir/powdersn0w" "$ipsw_path.ipsw" temp.ipsw -base "$ipsw_base_path.ipsw" $ExtraArgs ${JBFiles[@]}
-
-    if [[ ! -e temp.ipsw ]]; then
-        if [[ $platform == "macos" && $platform_arch == "arm64" ]]; then
-            warn "Updating to macOS 12.6 or newer is recommended for Apple Silicon Macs to resolve issues."
-        fi
-        error "Failed to find custom IPSW. Please run the script again" \
-              "* You may try selecting N for memory option"
-    fi
-
+    ipsw_prepare_powder_build "${tars[@]}" "${JBFiles[@]}"
     ipsw_prepare_battery_images
-    ipsw_prepare_ios4patches
     ipsw_prepare_logos_add
 
-    log "Add all to custom IPSW"
-    if [[ $device_type != "iPad1,1" ]]; then
-        cp iBoot $all_flash/iBoot2.${device_model}ap.RELEASE.img3
-    fi
-    zip -r0 temp.ipsw $all_flash/* Firmware/dfu/* $ramdisk_name
+    mv temp.ipsw "$ipsw_custom.ipsw" || error "Failed to save $ipsw_custom.ipsw."
+}
 
-    mv temp.ipsw "$ipsw_custom.ipsw"
+ipsw_powder_bm_name() {
+    # usage: ipsw_powder_bm_name <BuildManifest> <component>
+    local path=$($PlistBuddy -c "Print BuildIdentities:$(ipsw_bm_identity "$1"):Manifest:$2:Info:Path" "$1" 2>/dev/null | tr -d '"')
+    [[ -n $path ]] && basename "$path"
+}
+
+ipsw_powder_img3_tag() {
+    # usage: ipsw_powder_img3_tag <img3> <leading tag bytes in hex: 62 for logb/recb, 626F for ibob>
+    echo "0000010: $2" | xxd -r - "$1"
+    echo "0000020: $2" | xxd -r - "$1"
+}
+
+ipsw_powder_fw_key() {
+    # usage: ipsw_powder_fw_key <image> <iv|key>
+    echo "$device_fw_key" | $jq -j '.keys[] | select(.image == "'$1'") | .'$2
+}
+
+ipsw_powder_kernel() {
+    # usage: ipsw_powder_kernel <in img3> <out img3> <Kernel64Patcher flags...>
+    local in="$1" out="$2"
+    shift 2
+    rm -f kernel.dec kernel.patched
+    "$dir/reimagine" "$in" kernel.dec $(img3_decrypt_args "$in" $(ipsw_powder_fw_key Kernelcache iv) $(ipsw_powder_fw_key Kernelcache key)) -x -r
+    "$dir/Kernel64Patcher" kernel.dec kernel.patched "$@"
+    if [[ ! -s kernel.patched ]]; then
+        error "Failed to patch kernelcache ($*)."
+    fi
+    img3_kernel_repack kernel.patched "$out" "$in"
+    rm -f kernel.dec kernel.patched
+}
+
+ipsw_powder_daibutsu_rootfs() {
+    # launch daemon layout for the daibutsu/aquila untether
+    local rd="$1"
+    local hwmodel="$(tr '[:lower:]' '[:upper:]' <<< ${device_model:0:1})${device_model:1}"
+    local ld="System/Library/LaunchDaemons"
+    local pair
+    log "RootFS: moving launch daemons for daibutsu untether"
+    "$dir/hfsplus" $rd mv usr/libexec/CrashHousekeeping usr/libexec/CrashHousekeeping_o
+    "$dir/hfsplus" $rd mv Library/LaunchDaemons/com.saurik.Cydia.Startup.plist $ld/com.saurik.Cydia.Startup.plist
+    "$dir/hfsplus" $rd mv Library/LaunchDaemons tmp/.LaunchDaemons
+    log "RootFS: untar untether.tar"
+    "$dir/hfsplus" $rd untar untether.tar || error "Failed to add untether.tar to the RootFS."
+    "$dir/hfsplus" $rd mv $ld Library/LaunchDaemons
+    "$dir/hfsplus" $rd mv System/Library/NanoLaunchDaemons Library/NanoLaunchDaemons
+    "$dir/hfsplus" $rd mkdir $ld
+    "$dir/hfsplus" $rd chmod 755 $ld
+    for pair in \
+        "Library/LaunchDaemons/bootps.plist $ld/bootps.plist" \
+        "Library/LaunchDaemons/com.apple.CrashHousekeeping.plist $ld/com.apple.CrashHousekeeping.plist" \
+        "Library/LaunchDaemons/com.apple.MobileFileIntegrity.plist $ld/com.apple.MobileFileIntegrity.plist" \
+        "Library/LaunchDaemons/com.apple.mDNSResponder.plist $ld/com.apple.mDNSResponder.plist_" \
+        "Library/LaunchDaemons/com.apple.mobile.softwareupdated.plist $ld/com.apple.mobile.softwareupdated.plist_" \
+        "Library/LaunchDaemons/com.apple.softwareupdateservicesd.plist $ld/com.apple.softwareupdateservicesd.plist_" \
+        "tmp/.LaunchDaemons/com.openssh.sshd.plist Library/LaunchDaemons/com.openssh.sshd.plist" \
+        "Library/LaunchDaemons/com.apple.jetsamproperties.$hwmodel.plist $ld/com.apple.jetsamproperties.$hwmodel.plist"; do
+        "$dir/hfsplus" $rd mv $pair
+    done
+    "$dir/hfsplus" $rd chmod 755 usr/libexec/CrashHousekeeping
+}
+
+ipsw_set_restore_paths() {
+    # Update both erase and update identities for the selected board only.
+    local i=0 class comp matched=
+    while $PlistBuddy -c "Print BuildIdentities:$i" "$1" >/dev/null 2>&1; do
+        class=$($PlistBuddy -c "Print BuildIdentities:$i:Info:DeviceClass" "$1" 2>/dev/null | tr -d '"')
+        if [[ $class == "${device_model}ap" ]]; then
+            for comp in RestoreDeviceTree RestoreKernelCache; do
+                $PlistSet -c "Set BuildIdentities:$i:Manifest:$comp:Info:Path Downgrade/$comp" "$1" ||
+                    error "Failed to set $comp for $class in $1."
+            done
+            matched=1
+        fi
+        i=$((i+1))
+    done
+    [[ $matched == 1 ]] || error "No restore identity for ${device_model}ap in $1."
+}
+
+ipsw_prepare_powder_build() {
+    # usage: ipsw_prepare_powder_build <rootfs tars...>; reads ipsw_powder_{bootargs,fsjb,bbupdate,single,daibutsu,punchd} and ibob.img3
+    local tars=("$@")
+    local single=$ipsw_powder_single
+    local flash="$all_flash"
+    local flash_base="${all_flash_base:-$all_flash}"
+    local bm=BuildManifest.plist
+    local bm_base=bm_base.plist
+    local comp name tar
+
+    device_fw_key_check
+    rm -f temp.ipsw $bm $bm_base Restore.plist
+    cp "$ipsw_path.ipsw" temp.ipsw || error "Failed to copy $ipsw_path.ipsw."
+    file_extract_from_archive "$ipsw_path.ipsw" Restore.plist || error "Failed to extract Restore.plist."
+    file_extract_from_archive "$ipsw_path.ipsw" $bm || error "Failed to extract $bm."
+    mkdir -p "$flash" Firmware/dfu Downgrade
+    if [[ $single == 1 ]]; then
+        log "Preparing custom IPSW from $ipsw_path.ipsw"
+    else
+        device_fw_key_check base
+        log "Preparing custom IPSW from $ipsw_path.ipsw and base $ipsw_base_path.ipsw"
+        mv $bm bm_target.plist
+        file_extract_from_archive "$ipsw_base_path.ipsw" BuildManifest.plist
+        mv BuildManifest.plist $bm_base
+        mv bm_target.plist $bm
+
+        log "NOR: base iOS bootloaders and target images"
+        rm -f manifest
+        file_extract_from_archive "$ipsw_path.ipsw" "$flash/manifest"
+        local logo=$(ipsw_powder_bm_name $bm AppleLogo)
+        local recm=$(ipsw_powder_bm_name $bm RecoveryMode)
+        local base_name
+        for comp in AppleLogo RecoveryMode LLB iBoot; do
+            name=$(ipsw_powder_bm_name $bm $comp)
+            base_name=$(ipsw_powder_bm_name $bm_base $comp)
+            if [[ -z $name || -z $base_name ]]; then
+                error "Failed to find $comp in the target or base BuildManifest."
+            fi
+            rm -f "$base_name"
+            file_extract_from_archive "$ipsw_base_path.ipsw" "$flash_base/$base_name"
+            case $comp in
+                AppleLogo | RecoveryMode )
+                    # base image under the "7" name, target image retagged logb/recb
+                    local name7="${name/applelogo/applelogo7}"
+                    [[ $comp == "RecoveryMode" ]] && name7="${name/recoverymode/recoverymode7}"
+                    mv "$base_name" "$flash/$name7"
+                    echo "$name7" >> manifest
+                    # a custom logo or recovery from ipsw_prepare_logos_convert is already in place and tagged
+                    if [[ ! -s $flash/$name ]] ||
+                       [[ $comp == "AppleLogo" && -z $ipsw_customlogo ]] || [[ $comp == "RecoveryMode" && -z $ipsw_customrecovery ]]; then
+                        file_extract_from_archive "$ipsw_path.ipsw" "$flash/$name"
+                        mv "$name" "$flash/$name"
+                        ipsw_powder_img3_tag "$flash/$name" 62
+                    fi
+                ;;
+                * ) mv "$base_name" "$flash/$name";;
+            esac
+        done
+        if [[ -s ibob.img3 ]]; then
+            name=$(ipsw_powder_bm_name $bm iBoot)
+            mv ibob.img3 "$flash/${name/iBoot/iBoot2}"
+            echo "${name/iBoot/iBoot2}" >> manifest
+        fi
+        mv manifest "$flash/"
+    fi
+
+    local restore_args="$ipsw_powder_bootargs -progress rd=md0 nand-enable-reformat=1"
+    [[ " $ipsw_powder_bootargs " != *" serial=3 "* ]] && restore_args+=" serial=3"
+    for comp in iBSS iBEC; do
+        name=$(ipsw_powder_bm_name $bm $comp)
+        log "Patch restore $comp: $name"
+        file_extract_from_archive "$ipsw_path.ipsw" Firmware/dfu/$name
+        mv $name $comp.orig
+        "$dir/reimagine" $comp.orig $comp.dec $(img3_decrypt_args $comp.orig $(ipsw_powder_fw_key $comp iv) $(ipsw_powder_fw_key $comp key)) -r
+        if [[ $target_vers_maj == 4 ]]; then
+            ipsw_patch_ibec_nand $comp --rsa --debug -b "$restore_args"
+        elif [[ $comp == "iBSS" ]]; then
+            "$dir/kairos" $comp.dec $comp.patched --rsa
+        else
+            "$dir/kairos" $comp.dec $comp.patched --rsa --debug --ticket -b "$restore_args"
+        fi
+        if [[ ! -s $comp.patched ]]; then
+            error "Failed to patch $comp."
+        fi
+        "$dir/reimagine" $comp.patched Firmware/dfu/$name -t $comp.orig
+        rm -f $comp.orig $comp.dec $comp.patched
+    done
+
+    log "Restore DeviceTree and kernelcache"
+    name=$(ipsw_powder_bm_name $bm RestoreDeviceTree)
+    file_extract_from_archive "$ipsw_path.ipsw" "$flash/$name"
+    mv $name dtre.orig
+    "$dir/reimagine" dtre.orig dtre.dec $(img3_decrypt_args dtre.orig $(ipsw_powder_fw_key DeviceTree iv) $(ipsw_powder_fw_key DeviceTree key)) -r
+    "$dir/reimagine" dtre.dec Downgrade/RestoreDeviceTree -t dtre.orig
+    rm -f dtre.orig dtre.dec
+    name=$(ipsw_powder_bm_name $bm RestoreKernelCache)
+    file_extract_from_archive "$ipsw_path.ipsw" $name
+    mv $name rkrnl.orig
+    ipsw_powder_kernel rkrnl.orig Downgrade/RestoreKernelCache $(ipsw_powder_restore_flags)
+    rm -f rkrnl.orig
+    ipsw_set_restore_paths "$bm"
+
+    local kernel_name=$(ipsw_powder_bm_name $bm KernelCache)
+    local kernel_flags="-a"
+    if [[ $ipsw_powder_fsjb == 1 ]]; then
+        kernel_flags="-a -j"
+    elif [[ $ipsw_jailbreak == 1 || $single == 1 ]]; then
+        kernel_flags= # the untether patches the kernel, single boot uses the signed one
+    fi
+    if [[ -n $kernel_flags ]]; then
+        log "Patch kernelcache ($kernel_flags): $kernel_name"
+        file_extract_from_archive "$ipsw_path.ipsw" $kernel_name
+        mv $kernel_name krnl.orig
+        ipsw_powder_kernel krnl.orig $kernel_name $kernel_flags
+        rm -f krnl.orig
+    else
+        kernel_name=
+    fi
+
+    local ramdisk_name="$($PlistBuddy -c "Print RestoreRamDisks:User" Restore.plist | tr -d '"')"
+    local options="usr/local/share/restore/options"
+    if (( target_vers_maj >= 5 )) || [[ $device_type == "iPad1,1" && $target_vers_maj == 4 ]]; then
+        options+=".$device_model"
+    fi
+    options+=".plist"
+    log "Restore ramdisk: $ramdisk_name"
+    file_extract_from_archive "$ipsw_path.ipsw" $ramdisk_name
+    mv $ramdisk_name ramdisk.orig
+    "$dir/reimagine" ramdisk.orig ramdisk.dec $(img3_decrypt_args ramdisk.orig $(ipsw_powder_fw_key RestoreRamdisk iv) $(ipsw_powder_fw_key RestoreRamdisk key)) -r
+    if [[ ! -s ramdisk.dec ]]; then
+        error "Failed to extract restore ramdisk."
+    fi
+
+    local root_size=1000
+    rm -f options.plist
+    "$dir/hfsplus" ramdisk.dec extract $options options.plist
+    if [[ ! -s options.plist && $options != "usr/local/share/restore/options.plist" ]]; then
+        log "No $options. Fallback: options.plist"
+        options="usr/local/share/restore/options.plist"
+        rm -f options.plist
+        "$dir/hfsplus" ramdisk.dec extract $options options.plist
+    fi
+    if [[ -s options.plist ]]; then
+        root_size="$($PlistBuddy -c "Print SystemPartitionSize" options.plist | tr -d '"')"
+    else
+        warn "No $options. Using fallback root size"
+    fi
+    for tar in "${tars[@]}"; do
+        [[ -s $tar ]] || error "Failed to find $tar for the RootFS."
+        root_size=$((root_size + ($(wc -c < "$tar") + 1048575) / 1048576))
+    done
+    [[ $ipsw_powder_daibutsu == 1 ]] && root_size=$((root_size + ($(wc -c < untether.tar) + 1048575) / 1048576))
+    local fspackage=
+    if [[ $ipsw_powder_fsjb == 1 ]]; then
+        case $device_target_vers in
+            [89].* ) fspackage="src/ios9.tar";;
+        esac
+        [[ -n $fspackage ]] && root_size=$((root_size + ($(wc -c < "$fspackage") + 1048575) / 1048576))
+    fi
+    local root_size_total=$((root_size + system_partition_add))
+    log "Root size: $root_size + $system_partition_add MB"
+
+    local rd_grow=$(( $(wc -c < ramdisk.dec) + 4194304 ))
+    [[ $single != 1 ]] && rd_grow=$((rd_grow + $(wc -c < src/reboot)))
+    [[ $ipsw_powder_daibutsu == 1 ]] && rd_grow=$((rd_grow + $(wc -c < bin.tar) * 3 + $(wc -c < reboot.sh)))
+    [[ -s $device_powder_exploit ]] && rd_grow=$((rd_grow + $(wc -c < $device_powder_exploit)))
+    [[ -s bootloader ]] && rd_grow=$((rd_grow + $(wc -c < bootloader)))
+    "$dir/hfsplus" ramdisk.dec grow $rd_grow
+
+    log "Patch ASR"
+    rm -f asr asr.patched
+    "$dir/hfsplus" ramdisk.dec extract usr/sbin/asr asr
+    ipsw_patch_asr asr asr.patched
+    "$dir/hfsplus" ramdisk.dec rm usr/sbin/asr
+    "$dir/hfsplus" ramdisk.dec add asr.patched usr/sbin/asr
+    "$dir/hfsplus" ramdisk.dec chmod 755 usr/sbin/asr
+    "$dir/hfsplus" ramdisk.dec chown 0:0 usr/sbin/asr
+    rm -f asr asr.patched
+
+    if [[ $ipsw_powder_daibutsu == 1 ]]; then
+        log "Ramdisk: daibutsu tools and reboot.sh"
+        "$dir/hfsplus" ramdisk.dec untar bin.tar
+        "$dir/hfsplus" ramdisk.dec mv sbin/reboot sbin/reboot_
+        "$dir/hfsplus" ramdisk.dec add reboot.sh sbin/reboot
+        "$dir/hfsplus" ramdisk.dec chmod 755 sbin/reboot
+        "$dir/hfsplus" ramdisk.dec chown 0:0 sbin/reboot
+    fi
+    if [[ $single != 1 ]]; then
+        log "Ramdisk: exploit and post-restore step"
+        ipsw_prepare_reboot_add ramdisk.dec
+        ipsw_powder_marker ramdisk.dec
+    fi
+
+    log "Ramdisk: $options"
+    if [[ -s options.plist ]]; then
+        $PlistBuddy -c "Delete :MinimumSystemPartition" options.plist >/dev/null 2>&1
+        $PlistBuddy -c "Add :MinimumSystemPartition integer $root_size_total" options.plist
+    else
+        printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict/></plist>\n' > options.plist
+    fi
+    local key
+    for key in CreateFilesystemPartitions SystemPartitionSize UpdateBaseband; do
+        $PlistBuddy -c "Delete :$key" options.plist >/dev/null 2>&1
+    done
+    $PlistBuddy -c "Add :CreateFilesystemPartitions bool true" options.plist
+    $PlistBuddy -c "Add :SystemPartitionSize integer $root_size_total" options.plist
+    if [[ $ipsw_powder_bbupdate == 1 ]]; then
+        $PlistBuddy -c "Add :UpdateBaseband bool true" options.plist
+    else
+        $PlistBuddy -c "Add :UpdateBaseband bool false" options.plist
+    fi
+    cat options.plist
+    "$dir/hfsplus" ramdisk.dec rm $options >/dev/null 2>&1
+    "$dir/hfsplus" ramdisk.dec add options.plist $options
+    "$dir/reimagine" ramdisk.dec $ramdisk_name -t ramdisk.orig
+    rm -f ramdisk.orig ramdisk.dec options.plist
+
+    local rootfs_name="$($PlistBuddy -c "Print SystemRestoreImages:User" Restore.plist | tr -d '"')"
+    local rootfs_key=$(ipsw_powder_fw_key RootFS key)
+    log "RootFS: $rootfs_name"
+    file_extract_from_archive "$ipsw_path.ipsw" $rootfs_name
+    rm -f rootfs.dec
+    if [[ -n $rootfs_key ]]; then
+        "$dir/dmg" extract $rootfs_name rootfs.dec -k $rootfs_key
+    else
+        "$dir/dmg" extract $rootfs_name rootfs.dec
+    fi
+    if [[ $? != 0 || ! -s rootfs.dec ]]; then
+        error "Failed to extract dmg. Please run the script again"
+    fi
+    rm -f $rootfs_name
+    # a full rootfs has no room to extend its allocation file in one large grow
+    log "RootFS: growing to $root_size MB, then $root_size_total MB"
+    hfs_grow rootfs.dec $((root_size*1024*1024))
+    if (( root_size_total > root_size )); then
+        hfs_grow rootfs.dec $((root_size_total*1024*1024))
+    fi
+    if [[ $ipsw_hacktivate == 1 && $hacktivate_dap != 1 && -s "$hacktivate_patch" ]]; then
+        log "RootFS: patch lockdownd"
+        ipsw_patch_file rootfs.dec usr/libexec lockdownd "$hacktivate_patch"
+    fi
+    if [[ $ipsw_powder_punchd == 1 ]]; then
+        log "RootFS: launchd -> punchd"
+        "$dir/hfsplus" rootfs.dec mv sbin/launchd sbin/punchd
+    fi
+    for tar in "${tars[@]}"; do
+        log "RootFS: untar $tar"
+        "$dir/hfsplus" rootfs.dec untar "$tar" || error "Failed to add $tar to the RootFS."
+    done
+    [[ $ipsw_powder_daibutsu == 1 ]] && ipsw_powder_daibutsu_rootfs rootfs.dec
+    if [[ $ipsw_powder_fsjb == 1 ]]; then
+        log "RootFS: read/write fstab"
+        "$dir/hfsplus" rootfs.dec extract private/etc/fstab fstab.orig
+        awk '$2 == "/" || $2 == "/private/var" { $4 = "rw" } 1' fstab.orig > fstab
+        rm -f fstab.orig
+        [[ -s fstab ]] || error "Failed to read the RootFS fstab."
+        "$dir/hfsplus" rootfs.dec rm private/etc/fstab
+        "$dir/hfsplus" rootfs.dec add fstab private/etc/fstab
+        "$dir/hfsplus" rootfs.dec chmod 644 private/etc/fstab
+        "$dir/hfsplus" rootfs.dec chown 0:0 private/etc/fstab
+        rm -f fstab
+        if [[ -n $fspackage ]]; then
+            log "RootFS: untar $fspackage"
+            "$dir/hfsplus" rootfs.dec untar $fspackage
+        fi
+    fi
+    if [[ $single != 1 || $ipsw_jailbreak == 1 ]]; then
+        log "RootFS: show non-default system apps"
+        local pref="private/var/mobile/Library/Preferences/com.apple.springboard.plist"
+        printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>SBShowNonDefaultSystemApps</key><true/></dict></plist>\n' > pref.xml
+        "$dir/plistutil" -i pref.xml -o pref.plist -f bin 2>/dev/null || "$dir/plistutil" -i pref.xml -o pref.plist
+        "$dir/hfsplus" rootfs.dec rm $pref >/dev/null 2>&1
+        "$dir/hfsplus" rootfs.dec add pref.plist $pref
+        "$dir/hfsplus" rootfs.dec chmod 600 $pref
+        "$dir/hfsplus" rootfs.dec chown 501:501 $pref
+        rm -f pref.xml pref.plist
+    fi
+    log "RootFS: building dmg"
+    "$dir/dmg" build rootfs.dec $rootfs_name
+    if [[ $? != 0 || ! -s $rootfs_name ]]; then
+        error "Failed to build dmg. Please run the script again"
+    fi
+    rm -f rootfs.dec
+
+    log "Add all to custom IPSW"
+    local files=(Firmware/dfu/* Downgrade/* "$bm" "$ramdisk_name" "$rootfs_name")
+    [[ -n $kernel_name ]] && files+=("$kernel_name")
+    [[ $single != 1 ]] && files+=("$flash"/*)
+    zip -MM -r0 temp.ipsw "${files[@]}" || error "Failed to add the patched files to the custom IPSW."
+    rm -f $bm_base $rootfs_name
 }
 
 ipsw_prepare_powder() {
-    local ExtraArgs
+    local tars=()
     local JBFiles=()
 
     if [[ -s "$ipsw_custom.ipsw" ]]; then
         log "Found existing Custom IPSW. Skipping IPSW creation."
         return
     fi
-    ipsw_prepare_usepowder=1
+    ipsw_powder_daibutsu=
+    ipsw_powder_punchd=
+    ipsw_powder_ramdiskH=
+    ipsw_powder_5c70=
+    all_flash_base="Firmware/all_flash/all_flash.${device_model}ap.production"
+    all_flash="$all_flash_base"
     if [[ $ipsw_hacktivate == 1 ]]; then
         hacktivate_prepare
     fi
 
-    ipsw_prepare_bundle base
-    ipsw_prepare_bundle target
+    device_fw_key_check
     ipsw_prepare_logos_convert
     cp -R ../resources/firmware/src .
-    if [[ $ipsw_memory == 1 ]]; then
-        ExtraArgs+=" -memory"
-    fi
+    ipsw_prepare_powder_exploit
+    ipsw_powder_bbupdate=
     if [[ $device_use_bb != 0 && $device_type != "$device_disable_bbupdate" ]]; then
-        ExtraArgs+=" -bbupdate"
+        ipsw_powder_bbupdate=1
     fi
-
+    # powdersn0w boots its own patched kernel, so the jailbreak is kernel patches with no untether
+    ipsw_powder_fsjb=
     if [[ $ipsw_jailbreak == 1 ]]; then
-        case $device_target_vers in
-            7.* ) JBFiles=("aquila_7.tar");;
-            5.* ) JBFiles=("g1lbertJB/${device_type}_${device_target_build}.tar");; # temporary measure for ios 5
-        esac
-
-        if [[ -n ${JBFiles[0]} ]]; then
-            JBFiles[0]=$jelbrek/${JBFiles[0]}
-        fi
+        ipsw_powder_fsjb=1
+        JBFiles=()
         case $device_target_vers in
             5.* ) JBFiles+=("$jelbrek/cydiasubstrate5.tar");;
             [6789].* | 10.* ) JBFiles+=("$jelbrek/mobilesubstrate.tar");;
@@ -7135,11 +7262,6 @@ ipsw_prepare_powder() {
         if [[ $ipsw_install_debs == 1 ]]; then
             JBFiles+=("ipsw_debs.tar")
         fi
-        case $device_target_vers in
-            [98].* ) JBFiles+=("$jelbrek/fstab8.tar");;
-            7.*    ) JBFiles+=("$jelbrek/fstab7.tar");;
-            *      ) JBFiles+=("$jelbrek/fstab_rw.tar");;
-        esac
         if [[ $ipsw_stashing != 1 ]]; then
             JBFiles+=("$jelbrek/nostash.tar")
         fi
@@ -7155,46 +7277,50 @@ ipsw_prepare_powder() {
         cp $jelbrek/bootstrap.tar.gz .
         gzip -d bootstrap.tar.gz
     fi
-    ExtraArgs+=" -S $system_partition_add"
 
-    local ExtraArr=("--boot-partition" "--boot-ramdisk")
+    local ExtraArr=("--boot-partition" "--boot-ramdisk" "--debug")
+    # like powdersn0w for iBoot-2261+: the default environment would replace boot-partition
+    [[ $target_vers_maj == 9 ]] && ExtraArr+=("--keep-env-partition")
     local bootargs="$device_bootargs_default"
     if [[ $ipsw_verbose == 1 ]]; then
         bootargs="pio-error=0 -v"
     fi
+    [[ -n $device_bootargs ]] && bootargs+=" $device_bootargs"
+    ipsw_powder_bootargs="$bootargs"
     case $device_target_vers in
-        [789]* ) :;;
+        [789]* | 10.* ) :;;
         * ) ExtraArr+=("--retag" "logo" "logb" "--retag" "recm" "recb");;
     esac
+    ExtraArr+=("-b" "$bootargs")
     if [[ $device_type == "iPhone5,3" || $device_type == "iPhone5,4" ]] && [[ $device_base_vers == "7.0"* ]]; then
         ipsw_powder_5c70=1
     fi
-    [[ -n $device_bootargs ]] && bootargs+=" $device_bootargs"
-    bootargs+=" $device_bootargs_csbypass"
-    ExtraArr+=("--debug" "-b" "$bootargs")
+    rm -f ibob.img3
     if [[ $device_type == "iPhone5,"* && $ipsw_powder_5c70 != 1 ]]; then
         # do this stuff because these use ramdiskH (jump to /boot/iBEC) instead of ramdiskI (jump ibot to ibob)
         ipsw_powder_ramdiskH=1
         patch_iboot "${ExtraArr[@]}"
-        tar -cvf iBoot.tar iBoot
-        ExtraArgs+=" iBoot.tar"
     elif [[ $device_type == "iPad1,1" ]]; then
         # ipad 1 ramdiskH jumps to /iBEC instead
         patch_iboot "${ExtraArr[@]}"
         mv iBoot iBEC
         tar -cvf iBoot.tar iBEC
-        ExtraArgs+=" iBoot.tar"
+        tars+=("iBoot.tar")
+    else
+        patch_iboot "${ExtraArr[@]}"
+        mv iBoot ibob.img3
+        ipsw_powder_img3_tag ibob.img3 626F
     fi
 
     if [[ $ipsw_isbeta == 1 ]]; then
         ipsw_prepare_systemversion
-        ExtraArgs+=" systemversion.tar"
+        tars+=("systemversion.tar")
     fi
     if [[ $device_type == "$device_disable_bbupdate" && $device_deadbb != 1 ]]; then
-        ExtraArgs+=" ../saved/$device_type/baseband-$device_ecid.tar"
+        tars+=("../saved/$device_type/baseband-$device_ecid.tar")
     fi
     if [[ $ipsw_actrec == 1 ]]; then
-        ExtraArgs+=" ../saved/$device_type/activation-$device_ecid.tar"
+        tars+=("../saved/$device_type/activation-$device_ecid.tar")
     fi
     if [[ $device_type == "iPhone4,1" && $target_vers_maj == 5 && $device_type != "$device_disable_bbupdate" ]]; then
         # ios 5 looks for the personalized baseband firmware here, the restore writes it to the ios 6+ path
@@ -7203,47 +7329,19 @@ ipsw_prepare_powder() {
         tar_root trek-personalized.tar usr/standalone/firmware
         JBFiles+=("trek-personalized.tar")
     fi
-    ipsw_prepare_partition_script
+    ipsw_prepare_reboot $target_vers_maj
     if [[ $hacktivate_dap == 1 ]]; then
-        ExtraArgs+=" $jelbrek/hacktivate_dap.tar"
-    elif [[ -s "$hacktivate_patch" ]]; then
-        cp "$hacktivate_patch" $FirmwareBundle/lockdownd.patch
+        tars+=("$jelbrek/hacktivate_dap.tar")
     fi
 
-    log "Preparing custom IPSW: $dir/powdersn0w $ipsw_path.ipsw temp.ipsw -base $ipsw_base_path.ipsw $ExtraArgs ${JBFiles[*]}"
-    "$dir/powdersn0w" "$ipsw_path.ipsw" temp.ipsw -base "$ipsw_base_path.ipsw" $ExtraArgs ${JBFiles[@]}
-
-    if [[ ! -e temp.ipsw ]]; then
-        if [[ $platform == "macos" && $platform_arch == "arm64" ]]; then
-            warn "Updating to macOS 12.6 or newer is recommended for Apple Silicon Macs to resolve issues."
-        fi
-        error "Failed to find custom IPSW. Please run the script again" \
-              "* You may try selecting N for memory option"
-    fi
-
-    if [[ $device_type != "iPhone5,"* && $device_type != "iPad1,1" ]] || [[ $ipsw_powder_5c70 == 1 ]]; then
-        ExtraArr=()
-        case $device_target_vers in
-            [789]* ) :;;
-            * ) ExtraArr+=("--retag" "logo" "logb" "--retag" "recm" "recb");;
-        esac
-        case $ipsw_jailbreak$device_target_vers in
-            1[689]* ) :;; # powdersn0w already added debug and boot-args
-            * ) ExtraArr+=("--debug" "-b" "$bootargs");;
-        esac
-        if [[ -n ${ExtraArr[*]} ]]; then
-            patch_iboot "${ExtraArr[@]}"
-            mkdir -p $all_flash
-            mv iBoot*.img3 $all_flash
-            zip -r0 temp.ipsw $all_flash/iBoot*.img3
-        fi
-    fi
+    ipsw_prepare_powder_build "${tars[@]}" "${JBFiles[@]}"
     ipsw_prepare_later_nand
     ipsw_prepare_battery_images
     ipsw_prepare_logos_add
     ipsw_bbreplace
+    all_flash="$all_flash_base"
 
-    mv temp.ipsw "$ipsw_custom.ipsw"
+    mv temp.ipsw "$ipsw_custom.ipsw" || error "Failed to save $ipsw_custom.ipsw."
 }
 
 ipsw_prepare_24kpwn_llb() {

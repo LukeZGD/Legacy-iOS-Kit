@@ -170,10 +170,10 @@ rm -rf build *.zip
 
 curl -LO https://github.com/LukeZGD/powdersn0w_pub/releases/download/latest/powdersn0w_linux-aarch64.zip
 curl -LO https://github.com/LukeZGD/powdersn0w_pub/releases/download/latest/powdersn0w_linux-x86_64.zip
-unzip powdersn0w_linux-aarch64.zip
-mv bin/powdersn0w bin/ticket bin/validate linux/aarch64/
-unzip powdersn0w_linux-x86_64.zip
-mv bin/powdersn0w bin/ticket bin/validate linux/x86_64/
+unzip powdersn0w_linux-aarch64.zip bin/ticket bin/validate
+mv bin/ticket bin/validate linux/aarch64/
+unzip powdersn0w_linux-x86_64.zip bin/ticket bin/validate
+mv bin/ticket bin/validate linux/x86_64/
 rm -rf bin *.zip
 
 curl -LO https://github.com/LukeZGD/primepwn/releases/download/latest/irecoverycheck_linux-aarch64.zip

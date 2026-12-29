@@ -51,7 +51,6 @@ These binaries use the same source on Linux and macOS.
 | ldid                | https://github.com/ProcursusTeam/ldid/releases/tag/v2.1.5-procursus7 |
 | libimg4_patcher     | https://github.com/LukeZGD/libimg4_patcher |
 | plistutil            | https://github.com/LukeZGD/idevicerestore |
-| powdersn0w           | https://github.com/LukeZGD/powdersn0w_pub |
 | primepwn             | https://github.com/LukeZGD/primepwn |
 | pwnagetool             | https://github.com/justtestingafewthings/pwnagetool |
 | pzb                  | https://github.com/LukeZGD/partialzipbrowser |

@@ -45,8 +45,8 @@ mv bin/apfs-tool macos/
 rm -rf bin *.zip
 
 curl -LO https://github.com/LukeZGD/powdersn0w_pub/releases/download/latest/powdersn0w_macos.zip
-unzip powdersn0w_macos.zip
-mv bin/powdersn0w bin/ticket bin/validate macos/
+unzip powdersn0w_macos.zip bin/ticket bin/validate
+mv bin/ticket bin/validate macos/
 rm -rf bin *.zip
 
 curl -LO https://github.com/1Conan/tsschecker/releases/download/440/tsschecker-macOS-Build_440-RELEASE.tar.xz
