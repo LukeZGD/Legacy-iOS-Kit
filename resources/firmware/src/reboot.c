@@ -2,6 +2,7 @@
 // Adds the exploit (and bootloader) partition to the MBR (iOS 3), the GPT on rdisk0 (iOS 4) or the LwVM GPT (iOS 5+),
 // writes them, sets nvram and reboots. Legacy iOS Kit writes the settings to /powder.conf:
 //   exploit_size=<bytes> bootloader_size=<bytes> bootloader_first=<0|1> boot_ramdisk=<path> auto_boot=<0|1>
+//   nvram_only=<0|1>: clear nvram, set debug-uarts and auto-boot, and reboot without changing the disk
 // /exploit and /bootloader (optional) are raw images of those partitions; /ios7 moves the jailbreak launch daemons for aquila.
 // /jbloader: iOS 8+ launchd skips /Library/LaunchDaemons, so /reloader loads them in place of CrashHousekeeping.
 // clang -target armv7-apple-ios3.2 -isysroot iPhoneOS5.1.sdk -O2 -Wl,-dead_strip_dylibs reboot.c -o reboot -framework IOKit -framework CoreFoundation
@@ -33,9 +34,9 @@ kern_return_t IORegistryEntryCreateCFProperties(io_object_t, CFMutableDictionary
 
 static struct {
     uint64_t exploit_size, bootloader_size;
-    int bootloader_first, auto_boot;
+    int bootloader_first, auto_boot, nvram_only;
     char boot_ramdisk[256];
-} conf = {0x80000, 0, 0, 0, ""};
+} conf = {0x80000, 0, 0, 0, 0, ""};
 
 struct image {
     const char *path;
@@ -145,12 +146,17 @@ static void conf_read(void) {
             conf.bootloader_first = atoi(v);
         else if (!strcmp(line, "auto_boot"))
             conf.auto_boot = atoi(v);
+        else if (!strcmp(line, "nvram_only"))
+            conf.nvram_only = atoi(v);
         else if (!strcmp(line, "boot_ramdisk"))
             snprintf(conf.boot_ramdisk, sizeof(conf.boot_ramdisk), "%s", v);
     }
     fclose(f);
-    printf("  exploit %llu, bootloader %llu%s, boot-ramdisk \"%s\"\n", conf.exploit_size, conf.bootloader_size,
-           conf.bootloader_first ? " (first)" : "", conf.boot_ramdisk);
+    if (conf.nvram_only)
+        printf("  nvram only\n");
+    else
+        printf("  exploit %llu, bootloader %llu%s, boot-ramdisk \"%s\"\n", conf.exploit_size, conf.bootloader_size,
+               conf.bootloader_first ? " (first)" : "", conf.boot_ramdisk);
 }
 
 static int disk_rw(int fd, int write_, void *buf, uint64_t lba, uint64_t blocks, uint32_t bs) {
@@ -627,7 +633,7 @@ static void nvram_set(io_object_t options, const char *key, const char *value) {
     CFRelease(k);
 }
 
-static void nvram(int sync) {
+static void nvram(int sync, int only_clear) {
     io_object_t options = IORegistryEntryFromPath(kIOMasterPortDefault, "IODeviceTree:/options");
     CFMutableDictionaryRef dict = NULL;
     if (!options) {
@@ -640,19 +646,48 @@ static void nvram(int sync) {
         CFDictionaryGetKeysAndValues(dict, keys, NULL);
         for (CFIndex i = 0; i < n; i++)
             IORegistryEntrySetCFProperty(options, CFSTR("IONVRAM-DELETE-PROPERTY"), keys[i]);
+        if (only_clear)
+            printf("  cleared %ld nvram variables\n", (long)n);
         free(keys);
         CFRelease(dict);
     }
-    nvram_set(options, "boot-partition", "2");
-    nvram_set(options, "debug-uarts", "3");
-    if (conf.auto_boot)
+    if (!only_clear) {
+        nvram_set(options, "boot-partition", "2");
+        nvram_set(options, "debug-uarts", "3");
+        if (conf.auto_boot)
+            nvram_set(options, "auto-boot", "true");
+        if (conf.boot_ramdisk[0])
+            nvram_set(options, "boot-ramdisk", conf.boot_ramdisk);
+    } else {
+        nvram_set(options, "debug-uarts", "3");
         nvram_set(options, "auto-boot", "true");
-    if (conf.boot_ramdisk[0])
-        nvram_set(options, "boot-ramdisk", conf.boot_ramdisk);
+    }
     // ios 3 kernels have no sync key and would store it as a variable; they write nvram at reboot
     if (sync)
-        IORegistryEntrySetCFProperty(options, CFSTR("IONVRAM-SYNCNOW-PROPERTY"), CFSTR("boot-partition"));
+        IORegistryEntrySetCFProperty(options, CFSTR("IONVRAM-SYNCNOW-PROPERTY"),
+                                    only_clear ? CFSTR("auto-boot") : CFSTR("boot-partition"));
     IOObjectRelease(options);
+}
+
+// only used with nvram_only, to avoid using the sync key on ios 3
+static int disk_is_mbr(void) {
+    if (exists("/dev/rdisk0s1s1"))
+        return 0;
+    uint32_t bs = 0;
+    int fd = open("/dev/rdisk0", O_RDONLY);
+    if (fd < 0)
+        return 0;
+    int ret = 0;
+    if (!ioctl(fd, DKIOCGETBLOCKSIZE, &bs) && bs >= 512) {
+        unsigned char *buf = malloc(bs * 2);
+        if (buf && !disk_rw(fd, 0, buf, 0, 2, bs)) {
+            if (memcmp(buf + bs, "EFI PART", 8) && buf[510] == 0x55 && buf[511] == 0xaa)
+                ret = 1;
+        }
+        free(buf);
+    }
+    close(fd);
+    return ret;
 }
 
 int main(void) {
@@ -668,6 +703,16 @@ int main(void) {
     conf_read();
     sync();
 
+    if (conf.nvram_only) {
+        printf("2. Clear nvram variables\n");
+        nvram(!disk_is_mbr(), 1);
+        flush(1);
+
+        printf("3. System reboot\n");
+        reboot(0);
+        return 0;
+    }
+
     printf("2. Add exploit partition\n");
     if (partition()) {
         printf(disk_changed ? "Failed after changing the disk, restore again\n"
@@ -679,7 +724,7 @@ int main(void) {
     flush(2);
 
     printf("3. Set nvram variables\n");
-    nvram(!disk_mbr);
+    nvram(!disk_mbr, 0);
     flush(1);
 
     printf("4. System reboot\n");

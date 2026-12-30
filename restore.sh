@@ -5034,6 +5034,11 @@ ipsw_xpwn_build() {
     while read -r rdfile; do
         [[ -n $rdfile ]] && rd_add=$((rd_add + 1048576))
     done < <($jq -r '.RamdiskPatches // {} | .[].File' "$info")
+    local nvram_reboot=
+    if [[ $device_target_powder != 1 && $device_proc != 1 ]] && (( target_vers_maj >= 3 )); then
+        nvram_reboot=1
+        rd_add=$((rd_add + $(wc -c < ../resources/firmware/src/reboot) + 4096))
+    fi
     "$dir/hfsplus" rd.dec grow $(( $(wc -c < rd.dec) + 10*4096 + rd_add ))
     while read -r rdfile; do
         [[ -z $rdfile ]] && continue
@@ -5076,6 +5081,9 @@ ipsw_xpwn_build() {
     fi
     "$dir/hfsplus" rd.dec rm "$options" >/dev/null 2>&1
     "$dir/hfsplus" rd.dec add options.plist "$options" || error "Failed to add $options to the ramdisk."
+    if [[ $nvram_reboot == 1 ]]; then
+        ipsw_prepare_reboot_nvram_add rd.dec
+    fi
     "$dir/reimagine" rd.dec "$out/$ramdisk_name.new" -t "$out/$ramdisk_name"
     [[ -s $out/$ramdisk_name.new ]] || error "Failed to repack the ramdisk."
     mv "$out/$ramdisk_name.new" "$out/$ramdisk_name"
@@ -6564,6 +6572,25 @@ ipsw_prepare_reboot_add() {
     "$dir/hfsplus" "$rd" add $device_powder_exploit exploit
 }
 
+ipsw_prepare_reboot_nvram_add() {
+    # non-powdersn0w restores: only clear nvram, set debug-uarts/auto-boot, and reboot
+    local rd="$1"
+    local reboot_bin="../resources/firmware/src/reboot"
+    if [[ ! -s $reboot_bin ]]; then
+        error "Failed to find the reboot binary ($reboot_bin) for the restore ramdisk."
+    fi
+    log "Adding nvram clear reboot step"
+    rm -f powder.conf
+    printf "nvram_only=1\n" > powder.conf
+    "$dir/hfsplus" "$rd" mv sbin/reboot sbin/reboot_
+    "$dir/hfsplus" "$rd" rm powder.conf >/dev/null 2>&1
+    "$dir/hfsplus" "$rd" add "$reboot_bin" sbin/reboot
+    "$dir/hfsplus" "$rd" chmod 755 sbin/reboot
+    "$dir/hfsplus" "$rd" chown 0:0 sbin/reboot
+    "$dir/hfsplus" "$rd" add powder.conf powder.conf
+    rm -f powder.conf
+}
+
 ipsw_prepare_multipatch() {
     local vers
     local build
@@ -6798,6 +6825,9 @@ ipsw_prepare_multipatch() {
         "$dir/hfsplus" RestoreRamdisk.dec add reboot.sh sbin/reboot
         "$dir/hfsplus" RestoreRamdisk.dec chmod 755 sbin/reboot
         "$dir/hfsplus" RestoreRamdisk.dec chown 0:0 sbin/reboot
+    elif [[ $device_proc != 1 && $device_type != "iPod2,1" && $ipsw_powder_untether != 1 && $ipsw_powder_daibutsu != 1 ]] &&
+         (( target_vers_maj >= 3 )); then
+        ipsw_prepare_reboot_nvram_add RestoreRamdisk.dec
     fi
 
     echo "multipatched" > multipatched
@@ -7276,8 +7306,14 @@ ipsw_prepare_powder_build() {
     local root_size_total=$((root_size + system_partition_add))
     log "Root size: $root_size + $system_partition_add MB"
 
+    local nvram_reboot=
+    if [[ $device_target_powder != 1 && $ipsw_powder_daibutsu != 1 && $ipsw_powder_untether != 1 ]] &&
+       (( target_vers_maj >= 3 )); then
+        nvram_reboot=1
+    fi
     local rd_grow=$(( $(wc -c < ramdisk.dec) + 4194304 ))
     [[ $single != 1 ]] && rd_grow=$((rd_grow + $(wc -c < src/reboot)))
+    [[ $nvram_reboot == 1 ]] && rd_grow=$((rd_grow + $(wc -c < ../resources/firmware/src/reboot) + 4096))
     [[ $ipsw_powder_daibutsu == 1 ]] && rd_grow=$((rd_grow + $(wc -c < bin.tar) * 3 + $(wc -c < reboot.sh)))
     [[ $ipsw_powder_untether == 1 ]] && rd_grow=$((rd_grow + $(wc -c < ../resources/firmware/src/untether)))
     [[ -s $device_powder_exploit ]] && rd_grow=$((rd_grow + $(wc -c < $device_powder_exploit)))
@@ -7313,6 +7349,8 @@ ipsw_prepare_powder_build() {
         log "Ramdisk: exploit and post-restore step"
         ipsw_prepare_reboot_add ramdisk.dec
         ipsw_powder_marker ramdisk.dec
+    elif [[ $nvram_reboot == 1 ]]; then
+        ipsw_prepare_reboot_nvram_add ramdisk.dec
     fi
 
     log "Ramdisk: $options"
