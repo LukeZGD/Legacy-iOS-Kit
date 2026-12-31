@@ -56,8 +56,16 @@ ipsw_prepare_fourthree() {
                 echo "0000020: 6263" | xxd -r - recoverymode.dec
             ;;
             "iBoot" )
-                mv iBoot.dec iBoot.dec0
-                $bspatch iBoot.dec0 iBoot.dec $bpatch/iBoot.${device_model}ap.RELEASE.patch
+                local epoch=()
+                [[ $device_type == "iPad2,1" ]] && epoch=("--keep-epoch-16")
+                "$dir/reimagine" iBoot.dec iBoot.raw -r
+                "$dir/kairos" iBoot.raw iBoot.patched --rsa --img3-constraints "${epoch[@]}" --kernelcache kernelcachb \
+                    -b "-v rd=disk0s3" --retag logo logb --retag recm recb --retag dtre dtrb
+                [[ -s iBoot.patched ]] || error "Failed to patch iBoot."
+                "$dir/reimagine" iBoot.patched iBoot.new -t iBoot.dec
+                mv iBoot.new iBoot.dec
+                ipsw_powder_img3_tag iBoot.dec 626F
+                rm -f iBoot.raw iBoot.patched
             ;;
         esac
         mv $getcomp.dec $path/${getcomp}B.img3
@@ -82,16 +90,35 @@ ipsw_prepare_fourthree_part2() {
         file_extract_from_archive "$ipsw_base_path.ipsw" kernelcache.release.$device_model
         "$dir/reimagine" kernelcache.release.$device_model kernelcache.dec $(img3_decrypt_args kernelcache.release.$device_model $iv $key) -x -r
         $bspatch kernelcache.dec kernelcache.patched $bpatch/kernelcache.release.patch
+        if [[ $device_type == "iPad2,1" ]]; then
+            mv kernelcache.patched kernelcache.bsp
+            "$dir/Kernel64Patcher" kernelcache.bsp kernelcache.patched --serial-getc-zero
+            [[ -s kernelcache.patched ]] || error "Failed to patch the kernelcache."
+        fi
         img3_kernel_repack kernelcache.patched kernelcachb kernelcache.release.$device_model
         "$dir/reimagine" kernelcachb $saved_path/Kernelcache $(img3_decrypt_args kernelcachb $iv $key)
     fi
     if [[ ! -s $saved_path/LLB ]]; then
         log "LLB"
-        iv=$(echo $device_fw_key_base | $jq -j '.keys[] | select(.image == "LLB") | .iv')
-        key=$(echo $device_fw_key_base | $jq -j '.keys[] | select(.image == "LLB") | .key')
-        file_extract_from_archive "$ipsw_base_path.ipsw" $all_flash/LLB.${device_model}ap.RELEASE.img3
-        "$dir/reimagine" LLB.${device_model}ap.RELEASE.img3 llb.dec $(img3_decrypt_args LLB.${device_model}ap.RELEASE.img3 $iv $key) -r
-        $bspatch llb.dec $saved_path/LLB $bpatch/LLB.${device_model}ap.RELEASE.patch
+        # every 4.3.x base boots with the 4.3.5 LLB
+        local name="LLB.${device_model}ap.RELEASE.img3"
+        local saved_8l1="../saved/$device_type/8L1"
+        device_fw_key_check temp 8L1
+        iv=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "LLB") | .iv')
+        key=$(echo $device_fw_key_temp | $jq -j '.keys[] | select(.image == "LLB") | .key')
+        if [[ $device_base_build == "8L1" ]]; then
+            file_extract_from_archive "$ipsw_base_path.ipsw" $all_flash/$name
+        elif [[ -s $saved_8l1/$name ]]; then
+            cp $saved_8l1/$name .
+        else
+            ipsw_get_url 8L1
+            download_with_pzb "$ipsw_url" "$all_flash/$name" "$name"
+            mkdir -p $saved_8l1
+            cp $name $saved_8l1/
+        fi
+        "$dir/reimagine" $name llb.dec $(img3_decrypt_args $name $iv $key) -r
+        "$dir/kairos" llb.dec $saved_path/LLB --rsa --img3-constraints --retag ibot ibob
+        [[ -s $saved_path/LLB ]] || error "Failed to patch LLB."
     fi
     if [[ ! -s $saved_path/RootFS.dmg ]]; then
         log "RootFS"
