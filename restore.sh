@@ -4612,10 +4612,10 @@ ipsw_prepare_jailbreak() {
     if [[ $kjb == 1 ]]; then
         local kc
         for kc in $($unzip2 -Z1 "$ipsw_path.ipsw" | grep '^kernelcache'); do
-            log "Patch kernelcache (-a -j): $kc"
+            log "Patch kernelcache ($(echo $(ipsw_xpwn_kernel_flags))): $kc"
             file_extract_from_archive "$ipsw_path.ipsw" $kc
             mv $kc krnl.orig
-            ipsw_powder_kernel krnl.orig $kc -a -j
+            ipsw_powder_kernel krnl.orig $kc $(ipsw_xpwn_kernel_flags)
             rm -f krnl.orig
             zip -r0 temp.ipsw $kc
             rm -f $kc
@@ -4686,16 +4686,15 @@ ipsw_prepare_keys() {
             if [[ -n $iv && -n $key ]]; then
                 echo "<key>IV</key><string>$iv</string><key>Key</key><string>$key</string>" >> $NewPlist
             fi
-            if [[ -s $FirmwareBundle/$comp.${device_model}ap.RELEASE.patch ]]; then
-                echo "<key>Patch</key><string>$comp.${device_model}ap.RELEASE.patch</string>" >> $NewPlist
-            elif [[ -s $FirmwareBundle/$comp.${device_model}.RELEASE.patch ]]; then
-                echo "<key>Patch</key><string>$comp.${device_model}.RELEASE.patch</string>" >> $NewPlist
+            # downgrades restore with a pwned iBSS/iBEC, except the 3G on 4.0.x
+            if [[ $FirmwareBundle == */Down_* ]] && ! [[ $device_type == "iPhone1,2" && $device_target_vers == "4.0"* && $comp == "iBSS" ]]; then
+                echo "<key>Pwn</key><true/>" >> $NewPlist
             fi
         ;;
 
         "iBoot" )
             echo "<key>$comp</key><dict><key>File</key><string>$all_flash/$name</string><key>IV</key><string>$iv</string><key>Key</key><string>$key</string>" >> $NewPlist
-            echo "<key>Patch</key><string>$comp.${device_model}ap.RELEASE.patch</string>" >> $NewPlist
+            echo "<key>Pwn</key><true/>" >> $NewPlist
         ;;
 
         "RestoreRamdisk" )
@@ -4714,18 +4713,16 @@ ipsw_prepare_keys() {
 
         "KernelCache" )
             echo "<key>$comp</key><dict><key>File</key><string>$name</string><key>IV</key><string>$iv</string><key>Key</key><string>$key</string>" >> $NewPlist
-            if [[ -e $FirmwareBundle/kernelcache.release.patch ]]; then
-                echo "<key>Patch</key><string>kernelcache.release.patch</string>" >> $NewPlist
-            fi
+            echo "<key>Pwn</key><true/>" >> $NewPlist
         ;;
 
         "LLB" )
             name="LLB.${device_model}ap.RELEASE"
-            echo "<key>$comp</key><dict><key>File</key><string>$all_flash/$name.img3</string><key>Patch</key><string>$name.patch</string>" >> $NewPlist
+            echo "<key>$comp</key><dict><key>File</key><string>$all_flash/$name.img3</string><key>Pwn</key><true/>" >> $NewPlist
         ;;
 
         "WTF2" )
-            echo "<key>WTF 2</key><dict><key>File</key><string>Firmware/dfu/WTF.s5l8900xall.RELEASE.dfu</string><key>Patch</key><string>WTF.s5l8900xall.RELEASE.patch</string>" >> $NewPlist
+            echo "<key>WTF 2</key><dict><key>File</key><string>Firmware/dfu/WTF.s5l8900xall.RELEASE.dfu</string><key>Pwn</key><true/>" >> $NewPlist
         ;;
     esac
     if [[ $2 != "old" ]]; then
@@ -4786,20 +4783,33 @@ ipsw_patch_asr() {
     rm -f asr.ent
 }
 
-ipsw_xpwn_patch_payload() {
-    # usage: ipsw_xpwn_patch_payload <file> <bspatch> <iv> <key>; patches the decrypted (and decompressed) payload in place
-    local file="$1" patch="$2" iv="$3" key="$4"
-    local x=
-    [[ $(basename "$file") == kernelcache* ]] && x="-x"
+ipsw_xpwn_kernel_flags() {
+    # the restore flashes pwned NOR images, so AppleImage3NORAccess must accept them
+    echo "-a --nor-image-validation"
+    [[ $ipsw_powder_fsjb == 1 ]] && echo "-j"
+}
+
+ipsw_xpwn_pwn() {
+    # usage: ipsw_xpwn_pwn <comp> <file> <iv> <key>; patches <file> in place
+    local comp="$1" file="$2" iv="$3" key="$4"
+    local bootargs="rd=md0 nand-enable-reformat=1 -progress serial=3"
     rm -f xp.dec xp.patched
-    "$dir/reimagine" "$file" xp.dec $(img3_decrypt_args "$file" $iv $key) $x -r
-    $bspatch xp.dec xp.patched "$patch" || error "Failed to patch $file with $patch."
-    if [[ -n $x ]]; then
-        img3_kernel_repack xp.patched "$file.new" "$file"
+    if [[ $comp == "KernelCache" ]]; then
+        "$dir/reimagine" "$file" xp.dec $(img3_decrypt_args "$file" $iv $key) -x -r
+        "$dir/Kernel64Patcher" xp.dec xp.patched $(ipsw_xpwn_kernel_flags)
+        [[ -s xp.patched ]] && img3_kernel_repack xp.patched "$file.new" "$file"
     else
-        "$dir/reimagine" xp.patched "$file.new" -t "$file"
+        "$dir/reimagine" "$file" xp.dec $(img3_decrypt_args "$file" $iv $key) -r
+        if [[ $comp == "iBEC" ]] || { [[ $comp == "iBSS" ]] && ibss_loads_kernel xp.dec; }; then
+            "$dir/kairos" xp.dec xp.patched --rsa --debug -b "$bootargs"
+        elif [[ $comp == "iBoot" ]]; then
+            "$dir/kairos" xp.dec xp.patched --rsa --debug
+        else
+            "$dir/kairos" xp.dec xp.patched --rsa
+        fi
+        [[ -s xp.patched ]] && "$dir/reimagine" xp.patched "$file.new" -t "$file"
     fi
-    [[ -s $file.new ]] || error "Failed to repack $file."
+    [[ -s $file.new ]] || error "Failed to patch $comp."
     mv "$file.new" "$file"
     rm -f xp.dec xp.patched
 }
@@ -4899,7 +4909,7 @@ ipsw_xpwn_build() {
     local tars=("$@")
     local info="$FirmwareBundle/info.json"
     local out="xpwn_out"
-    local comp file patch iv key decrypt dpath tar target
+    local comp file pwn iv key decrypt dpath tar target
     local changed=()
     "$dir/plistutil" -i "$FirmwareBundle/Info.plist" -o "$info" -f json || error "Failed to read the firmware bundle."
     rm -rf temp.ipsw xpwn.ipsw $out
@@ -4912,7 +4922,7 @@ ipsw_xpwn_build() {
     local ramdisk_name= ramdisk_iv= ramdisk_key= pass_delete=
     while read -r comp; do
         file=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].File // empty' "$info")
-        patch=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].Patch // empty' "$info")
+        pwn=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].Pwn // false' "$info")
         iv=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].IV // empty' "$info")
         key=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].Key // empty' "$info")
         decrypt=$($jq -r --arg c "$comp" '.FirmwarePatches[$c].Decrypt // false' "$info")
@@ -4932,16 +4942,16 @@ ipsw_xpwn_build() {
             continue
         fi
         [[ $comp == "WTF 2" ]] && pass_delete=1
-        if [[ -n $patch ]]; then
-            log "$comp: $file ($patch)"
-            ipsw_xpwn_patch_payload "$out/$file" "$FirmwareBundle/$patch" "$iv" "$key"
+        if [[ $pwn == "true" ]]; then
+            log "$comp: patch $file"
+            ipsw_xpwn_pwn "$comp" "$out/$file" "$iv" "$key"
             [[ $comp == "WTF 2" ]] && "$dir/reimagine" "$out/$file" --pwnage --in-place
             changed+=("$file")
         fi
         if [[ $decrypt == "true" || -n $dpath ]]; then
             target="${dpath:-$file}"
             mkdir -p "$out/$(dirname "$target")"
-            if [[ -z $patch ]]; then
+            if [[ $pwn != "true" ]]; then
                 log "$comp: decrypt $file${dpath:+ -> $dpath}"
                 "$dir/reimagine" "$out/$file" xp.raw $(img3_decrypt_args "$out/$file" $iv $key) -r
                 "$dir/reimagine" xp.raw "$out/$target.new" -t "$out/$file"
@@ -4965,8 +4975,8 @@ ipsw_xpwn_build() {
 
     local asr_sign=nosign
     if [[ $device_type == "iPhone2,1" && -s $out/Downgrade/RestoreKernelCache ]]; then
-        log "Patch restore kernelcache (-a)"
-        if ipsw_patch_kernel_img3 $out/Downgrade/RestoreKernelCache -a; then
+        log "Patch restore kernelcache (-a --nor-image-validation)"
+        if ipsw_patch_kernel_img3 $out/Downgrade/RestoreKernelCache -a --nor-image-validation; then
             asr_sign=
         else
             warn "Failed to patch the restore kernelcache, keeping the original ASR signature."
@@ -5260,7 +5270,6 @@ ipsw_prepare_bundle() {
             else
                 case $device_target_vers in
                     $device_latest_vers | 4.1 ) :;;
-                    3.0* ) ipsw_prepare_keys iBoot $1;;
                     * )
                         ipsw_prepare_keys iBoot $1
                         ipsw_prepare_keys KernelCache $1
@@ -7585,7 +7594,7 @@ ipsw_prepare_patchcomp() {
     local restore_ipsw
     local is_4x_legacy=0
 
-    # Use legacy patching for iOS 4.1 and 4.2.1
+    # iOS 4.1 and 4.2.1 restore with their own iBSS, other 4.x versions with the 4.1 one
     case "$device_target_vers" in
         4.1 | 4.2.1 )
             is_4x_legacy=1
@@ -7720,7 +7729,8 @@ ipsw_prepare_patchcomp() {
         if [[ $1 == "RestoreKernelCache" ]]; then
             ivkey="$(img3_decrypt_args "$name.$ext" 7238dcea75bf213eff209825a03add51 0295d4ef87b9db687b44f54c8585d2b6)"
             "$dir/reimagine" "$name.$ext" kernelcache $ivkey -x -r
-            $bspatch kernelcache kc.patched ../resources/firmware/FirmwareBundles/Down_iPhone1,2_4.1_8B117.bundle/kernelcache.release.patch
+            "$dir/Kernel64Patcher" kernelcache kc.patched -a --nor-image-validation
+            [[ -s kc.patched ]] || error "Failed to patch $1."
             img3_kernel_repack kc.patched "Downgrade/$1" "$name.$ext"
         else
             mv -v "$name.$ext" "Downgrade/$1"
@@ -7754,48 +7764,18 @@ ipsw_prepare_patchcomp() {
         file_extract_from_archive "$ipsw_path.ipsw" "${path}$name.$ext"
     fi
 
-    # Use the 4.1 bundle for WTF2 on newer iOS 4.x versions
-    if [[ $target_vers_maj == 4 && $is_4x_legacy != 1 && $1 == "WTF2" ]]; then
-        patch="../resources/firmware/FirmwareBundles/Down_iPhone1,2_4.1_8B117.bundle"
+    local comp=$1
+    case $1 in
+        Kernelcache ) comp="KernelCache";;
+        WTF2 ) comp="WTF 2";;
+    esac
+    ipsw_xpwn_pwn "$comp" "$name.$ext" "$iv" "$key"
+    [[ $1 == "WTF2" ]] && "$dir/reimagine" "$name.$ext" --pwnage --in-place
+
+    if [[ -n $path ]]; then
+        mkdir -p "$path"
+        mv "$name.$ext" "${path}$name.$ext"
     fi
-
-    # Legacy patching for iOS 4.1 and 4.2.1
-    if [[ $is_4x_legacy == 1 ]]; then
-        $bspatch "$name.$ext" "$name.patched" "$patch/$name.patch"
-
-        [[ -n $path ]] && mkdir -p "$path"
-        mv "$name.patched" "${path}$name.$ext"
-        zip -r0 temp.ipsw "${path}$name.$ext"
-        return
-    fi
-
-    # Normal patch handling
-    if [[ $target_vers_maj == 2 || $device_target_vers == "3.0"* ]] && [[ $1 != "WTF2" ]]; then
-        ivkey="$(img3_decrypt_args "$name.$ext" "$iv" "$key")"
-        [[ $1 == "Kernelcache" ]] && ivkey+=" -x"
-        "$dir/reimagine" "$name.$ext" "$1.dec" $ivkey -r
-        $bspatch "$1.dec" "$1.patch" "$patch/$name.patch"
-        if [[ $1 == "Kernelcache" ]]; then
-            img3_kernel_repack "$1.patch" "$name.patched" "$name.$ext"
-        else
-            "$dir/reimagine" "$1.patch" "$name.patched" -t "$name.$ext"
-        fi
-
-    elif [[ $1 == iB* ]]; then
-        "$dir/reimagine" "$name.$ext" iboot.dec $(img3_decrypt_args "$name.$ext" "$iv" "$key") -r
-        "$dir/kairos" iboot.dec iboot.patched --rsa --debug
-        "$dir/reimagine" iboot.patched "$name.patched" -t "$name.$ext"
-
-    elif [[ -s "$patch/$name.patch" ]]; then
-        $bspatch "$name.$ext" "$name.patched" "$patch/$name.patch"
-
-    else
-        warn "Patch for $1 not found: $patch/$name.patch"
-        return 1
-    fi
-
-    [[ -n $path ]] && mkdir -p "$path"
-    mv "$name.patched" "${path}$name.$ext"
     zip -r0 temp.ipsw "${path}$name.$ext"
 }
 
@@ -7857,16 +7837,7 @@ ipsw_prepare_custom() {
 
     case $device_target_vers in
         $device_latest_vers | 4.1 ) :;;
-        3.0* )
-            ipsw_prepare_patchcomp LLB
-            if [[ $ipsw_jailbreak != 1 ]]; then # the jailbreak kernel is already patched with -a -j
-                log "Patch Kernelcache"
-                file_extract_from_archive "$ipsw_path.ipsw" kernelcache.release.s5l8920x
-                mv kernelcache.release.s5l8920x kernelcache.orig
-                $bspatch kernelcache.orig kernelcache.release.s5l8920x ../resources/firmware/FirmwareBundles/Down_iPhone2,1_${device_target_vers}_${device_target_build}.bundle/kernelcache.release.patch
-                zip -r0 temp.ipsw kernelcache.release.s5l8920x
-            fi
-        ;;
+        3.0* ) ipsw_prepare_patchcomp LLB;;
         * )
             ipsw_prepare_patchcomp LLB
             local bootargs="$device_bootargs_default"
