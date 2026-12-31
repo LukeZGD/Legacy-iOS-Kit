@@ -34,13 +34,22 @@ unzip darkhttpd_linux-x86_64.zip
 mv darkhttpd linux/x86_64/
 rm -rf *.zip
 
-curl -LO https://github.com/LukeZGD/daibutsuCFW/releases/download/latest/xpwn_linux-aarch64.zip
-curl -LO https://github.com/LukeZGD/daibutsuCFW/releases/download/latest/xpwn_linux-x86_64.zip
-unzip xpwn_linux-aarch64.zip
-mv bin/hfsplus bin/ipsw bin/dmg linux/aarch64/
+curl -LO https://github.com/justtestingafewthings/libdmg-hfsplus/releases/download/latest/libdmg-hfsplus_linux-aarch64.zip
+curl -LO https://github.com/justtestingafewthings/libdmg-hfsplus/releases/download/latest/libdmg-hfsplus_linux-x86_64.zip
+unzip libdmg-hfsplus_linux-aarch64.zip
+mv bin/hfsplus bin/dmg linux/aarch64/
 rm -rf bin
-unzip xpwn_linux-x86_64.zip
-mv bin/hfsplus bin/ipsw bin/dmg linux/x86_64/
+unzip libdmg-hfsplus_linux-x86_64.zip
+mv bin/hfsplus bin/dmg linux/x86_64/
+rm -rf bin *.zip
+
+curl -LO https://github.com/NSSpiral/libdmg-apfs/releases/download/latest/libdmg-apfs_linux-aarch64.zip
+curl -LO https://github.com/NSSpiral/libdmg-apfs/releases/download/latest/libdmg-apfs_linux-x86_64.zip
+unzip libdmg-apfs_linux-aarch64.zip
+mv bin/apfs-tool linux/aarch64/
+rm -rf bin
+unzip libdmg-apfs_linux-x86_64.zip
+mv bin/apfs-tool linux/x86_64/
 rm -rf bin *.zip
 
 curl -LO https://github.com/justtestingafewthings/reimagine/releases/download/latest/reimagine_linux-aarch64.zip
@@ -161,10 +170,10 @@ rm -rf build *.zip
 
 curl -LO https://github.com/LukeZGD/powdersn0w_pub/releases/download/latest/powdersn0w_linux-aarch64.zip
 curl -LO https://github.com/LukeZGD/powdersn0w_pub/releases/download/latest/powdersn0w_linux-x86_64.zip
-unzip powdersn0w_linux-aarch64.zip
-mv bin/powdersn0w bin/ticket bin/validate linux/aarch64/
-unzip powdersn0w_linux-x86_64.zip
-mv bin/powdersn0w bin/ticket bin/validate linux/x86_64/
+unzip powdersn0w_linux-aarch64.zip bin/ticket bin/validate
+mv bin/ticket bin/validate linux/aarch64/
+unzip powdersn0w_linux-x86_64.zip bin/ticket bin/validate
+mv bin/ticket bin/validate linux/x86_64/
 rm -rf bin *.zip
 
 curl -LO https://github.com/LukeZGD/primepwn/releases/download/latest/irecoverycheck_linux-aarch64.zip
@@ -229,6 +238,14 @@ unzip Kernel64Patcher_linux-aarch64.zip
 mv bin/Kernel64Patcher linux/aarch64/
 unzip Kernel64Patcher_linux-x86_64.zip
 mv bin/Kernel64Patcher linux/x86_64/
+rm -rf bin *.zip
+
+curl -LO https://github.com/justtestingafewthings/asr64_patcher/releases/download/latest/asr64_patcher_linux-aarch64.zip
+curl -LO https://github.com/justtestingafewthings/asr64_patcher/releases/download/latest/asr64_patcher_linux-x86_64.zip
+unzip asr64_patcher_linux-aarch64.zip
+mv bin/asr64_patcher linux/aarch64/
+unzip asr64_patcher_linux-x86_64.zip
+mv bin/asr64_patcher linux/x86_64/
 rm -rf bin *.zip
 
 curl -LO https://github.com/LukeZGD/Kernel64Patcher/releases/download/latest/Kernel64Patcher_linux-aarch64.zip

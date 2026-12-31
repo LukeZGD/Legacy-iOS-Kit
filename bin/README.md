@@ -10,16 +10,16 @@ These binaries use the same source on Linux and macOS.
 
 | Binary              | Source |
 |---------------------|--------|
-| apfs-tool               | https://github.com/LukeZGD/libdmg-apfs |
+| apfs-tool               | https://github.com/NSSpiral/libdmg-apfs |
 | aria2c               | https://github.com/agalwood/Motrix/tree/master/extra |
-| asr64_patcher       | https://github.com/LukeZGD/asr64_patcher |
+| asr64_patcher       | https://github.com/justtestingafewthings/asr64_patcher |
 | darkhttpd            | https://github.com/LukeZGD/darkhttpd |
-| dmg                  | https://github.com/LukeZGD/daibutsuCFW |
+| dmg                  | https://github.com/justtestingafewthings/libdmg-hfsplus |
 | dtpatcher | https://gist.github.com/pwnerblu/a2018a502c5cc3ada96f58122ef8aae4/ |
 | futurerestore        | https://github.com/LukeZGD/futurerestore (main) |
 | gaster               | https://github.com/LukeZGD/gaster |
 | hacktivated          | https://github.com/justtestingafewthings/hacktivated |
-| hfsplus              | https://github.com/LukeZGD/daibutsuCFW |
+| hfsplus              | https://github.com/justtestingafewthings/libdmg-hfsplus |
 | iBoot64Patcher      | https://github.com/LukeZGD/iBoot64Patcher |
 | ibootim              | https://github.com/LukeZGD/ibootim |
 | ibootpatch2         | https://github.com/LukeZGD/ibootpatch2 |
@@ -39,7 +39,6 @@ These binaries use the same source on Linux and macOS.
 | img4tool             | https://github.com/LukeZGD/img4tool |
 | inetcat              | https://github.com/LukeZGD/idevicerestore |
 | iproxy               | https://github.com/LukeZGD/idevicerestore |
-| ipsw                 | https://github.com/LukeZGD/daibutsuCFW |
 | ipx_restored_patcher | https://gist.github.com/LukeZGD/244d7dc3f07ec98a4505e4084c5dbf6b |
 | irecovery            | https://github.com/LukeZGD/idevicerestore |
 | irecoverycheck          | https://github.com/LukeZGD/primepwn/tree/irecoverycheck |
@@ -52,7 +51,6 @@ These binaries use the same source on Linux and macOS.
 | ldid                | https://github.com/ProcursusTeam/ldid/releases/tag/v2.1.5-procursus7 |
 | libimg4_patcher     | https://github.com/LukeZGD/libimg4_patcher |
 | plistutil            | https://github.com/LukeZGD/idevicerestore |
-| powdersn0w           | https://github.com/LukeZGD/powdersn0w_pub |
 | primepwn             | https://github.com/LukeZGD/primepwn |
 | pwnagetool             | https://github.com/justtestingafewthings/pwnagetool |
 | pzb                  | https://github.com/LukeZGD/partialzipbrowser |

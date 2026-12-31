@@ -23,7 +23,7 @@ lipo -create -output output/jq jq.x86_64 jq.arm64
 curl -LO https://gist.github.com/LukeZGD/8c719b613ca28d6883552437bdd500de/raw/e8f8ffa505265af2fac6a555670cacd24680ca8e/kerneldiff.c
 cc -O kerneldiff.c -o output/kerneldiff -arch x86_64 -arch arm64
 
-for tool in kairos reimagine Kernel64Patcher; do
+for tool in kairos reimagine Kernel64Patcher asr64_patcher; do
     curl -LO https://github.com/justtestingafewthings/$tool/releases/download/latest/${tool}_macos.zip
     unzip ${tool}_macos.zip
     mv bin/$tool output/
@@ -34,14 +34,19 @@ curl -LO https://github.com/ncruces/zenity/releases/download/v0.10.14/zenity_mac
 unzip zenity_macos.zip
 mv zenity output/
 
-curl -LO https://github.com/LukeZGD/daibutsuCFW/releases/download/latest/xpwn_macos.zip
-unzip xpwn_macos.zip
-mv bin/hfsplus bin/ipsw bin/dmg macos/
+curl -LO https://github.com/justtestingafewthings/libdmg-hfsplus/releases/download/latest/libdmg-hfsplus_macos.zip
+unzip libdmg-hfsplus_macos.zip
+mv bin/hfsplus bin/dmg macos/
+rm -rf bin *.zip
+
+curl -LO https://github.com/NSSpiral/libdmg-apfs/releases/download/latest/libdmg-apfs_macos.zip
+unzip libdmg-apfs_macos.zip
+mv bin/apfs-tool macos/
 rm -rf bin *.zip
 
 curl -LO https://github.com/LukeZGD/powdersn0w_pub/releases/download/latest/powdersn0w_macos.zip
-unzip powdersn0w_macos.zip
-mv bin/powdersn0w bin/ticket bin/validate macos/
+unzip powdersn0w_macos.zip bin/ticket bin/validate
+mv bin/ticket bin/validate macos/
 rm -rf bin *.zip
 
 curl -LO https://github.com/1Conan/tsschecker/releases/download/440/tsschecker-macOS-Build_440-RELEASE.tar.xz
