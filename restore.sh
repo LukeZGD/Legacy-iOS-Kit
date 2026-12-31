@@ -1194,7 +1194,7 @@ device_udid_arg() {
 }
 
 device_ecid_arg() {
-    if [[ -n $device_ecid ]]; then
+    if [[ -n $device_ecid && $device_ecid != 0 ]]; then
         echo "--ecid $device_ecid"
     fi
 }
@@ -1641,7 +1641,7 @@ device_s5l8900xall() {
     log "Patching WTF.s5l8900xall"
     $bspatch $wtf_saved $wtf_patched $wtf_patch
     log "Sending patched WTF.s5l8900xall (Pwnage 2.0)"
-    $irecovery $(device_ecid_arg) -f "$wtf_patched"
+    $irecovery -f "$wtf_patched"
     if [[ $platform == "macos" ]]; then
         print "* If your device is unable to be detected in DFU mode, try switching to a USB-C to USB-A dongle instead of USB-C dock/hub. (for S5L8900 devices only)"
     fi
@@ -1740,7 +1740,7 @@ device_get_info() {
         error "No device found! Please connect the iOS device to proceed." "$error_msg"
     fi
 
-    if [[ $device_selected_wtf == 1 ]] ||
+    if [[ $device_selected_wtf == 1 && $device_multiple == 1 ]] ||
        { [[ $device_multiple == 1 ]] && [[ $device_type == iPhone1,* || $device_type == iPod1,1 ]]; }; then
         warn "Unplug all other iOS devices before continuing."
         print "* S5L8900 devices cannot be reliably pinned by ECID, so only the target device should remain connected."
@@ -7649,7 +7649,7 @@ restore_latest() {
                 print "* If your device is unable to be detected in DFU mode, try switching to a USB-C to USB-A dongle instead of USB-C dock/hub. (for S5L8900 devices only)"
             fi
             file_extract_from_archive "$ipsw_custom.ipsw" "Firmware/dfu/WTF.s5l8900xall.RELEASE.dfu"
-            $irecovery $(device_ecid_arg) -f "WTF.s5l8900xall.RELEASE.dfu"
+            $irecovery -f "WTF.s5l8900xall.RELEASE.dfu"
             device_find_mode DFU
         fi
     fi
