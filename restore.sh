@@ -4508,7 +4508,8 @@ ipsw_prepare_jailbreak() {
 
     if [[ $ipsw_jailbreak == 1 ]]; then
         [[ $kjb != 1 ]] && case $device_target_vers in
-            6.*  ) JBFiles=("aquila_6.tar");;
+            6.1.[3456] ) JBFiles=("p0sixspwn.tar");;
+            6.*  ) JBFiles=("evasi0n6-untether.tar");;
             5.*  ) JBFiles=("g1lbertJB/${device_type}_${device_target_build}.tar");; # temporary measure for ios 5
             4.3* ) JBFiles=("aquila_4.tar");;
             4.[10]* | 3.2* ) JBFiles=("greenpois0n/${device_type}_${device_target_build}.tar");;
@@ -5372,7 +5373,8 @@ ipsw_prepare_32bit() {
             9.3.[56] ) JBFiles=("iocaste.tar"); ipsw_powder_untether=1;;
             10.* ) JBFiles=("procyon.tar"); ipsw_powder_untether=1;;
             9.*  ) JBFiles=("everuntether.tar");;
-            6.*  ) JBFiles=("aquila_6.tar");;
+            6.1.[3456] ) JBFiles=("p0sixspwn.tar");;
+            6.*  ) JBFiles=("evasi0n6-untether.tar");;
             5.*  ) JBFiles=("g1lbertJB/${device_type}_${device_target_build}.tar");; # temporary measure for ios 5
             4.3* ) JBFiles=("aquila_4.tar");;
             4.2.9 | 4.2.10 ) JBFiles=("aquila_4_cdma.tar");;
@@ -9634,7 +9636,8 @@ device_ramdisk() {
                 9.*  ) untether="everuntether.tar";;
                 8.*  ) untether="daibutsu/untether.tar";;
                 7.*  ) untether="aquila_7.tar";;
-                6.*  ) untether="aquila_6.tar";;
+                6.1.[6543] ) untether="p0sixspwn.tar";;
+                6.*        ) untether="evasi0n6-untether.tar";;
                 5.*  ) untether="g1lbertJB/${device_type}_${build}.tar";; # temporary measure for ios 5
                 4.3* ) untether="aquila_4.tar";;
                 4.2.[8761] | 4.[10]* | 3.2* | 3.1.3 )
