@@ -1629,7 +1629,6 @@ device_s5l8900xall() {
     local wtf_sha="cb96954185a91712c47f20adb519db45a318c30f"
     local wtf_saved="../saved/WTF.s5l8900xall.RELEASE.dfu"
     local wtf_patched="$wtf_saved.patched"
-    local wtf_patch="../resources/patch/WTF.s5l8900xall.RELEASE.patch"
     local wtf_sha_local="$($sha1sum "$wtf_saved" 2>/dev/null | awk '{print $1}')"
     mkdir -p ../saved
     if [[ $wtf_sha_local != "$wtf_sha" ]]; then
@@ -1639,7 +1638,11 @@ device_s5l8900xall() {
     fi
     rm -f "$wtf_patched"
     log "Patching WTF.s5l8900xall"
-    $bspatch $wtf_saved $wtf_patched $wtf_patch
+    "$dir/reimagine" $wtf_saved wtf.dec -r
+    "$dir/kairos" wtf.dec wtf.patched --rsa
+    "$dir/reimagine" wtf.patched $wtf_patched -t $wtf_saved
+    rm -f wtf.dec wtf.patched
+    "$dir/reimagine" $wtf_patched --pwnage --in-place || error "Failed to patch WTF.s5l8900xall."
     log "Sending patched WTF.s5l8900xall (Pwnage 2.0)"
     $irecovery $(device_ecid_arg) -f "$wtf_patched"
     if [[ $platform == "macos" ]]; then
