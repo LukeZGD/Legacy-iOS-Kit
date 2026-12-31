@@ -5041,7 +5041,7 @@ ipsw_xpwn_build() {
         rm -f rdp.orig rdp.patched
         "$dir/hfsplus" rd.dec extract "$rdfile" rdp.orig
         [[ -s rdp.orig ]] || error "Failed to find $rdfile in the ramdisk."
-        if [[ $rdfile == "usr/sbin/asr" ]]; then
+        if [[ $rdfile == "usr/sbin/asr" && $device_proc != 1 && $device_type != "iPod2,1" ]]; then
             log "Ramdisk: patching asr"
             ipsw_patch_asr rdp.orig rdp.patched $asr_sign
         else
