@@ -12713,6 +12713,8 @@ device_ssh_message() {
     if [[ $device_vers_maj == 10 ]] && (( device_proc <= device_proc_32bit )); then
         print "1. Jailbreak with socket: https://github.com/staturnzz/socket"
         print "  - And install \"Dropbear\" from my repo: https://lukezgd.github.io/repo"
+    elif [[ $device_vers_maj == 10 ]]; then
+        print "1. Install \"Dropbear\" from my repo: https://lukezgd.github.io/repo"
     else
         print "1. Install \"OpenSSH\" in Cydia/Melder/Zebra."
     fi
