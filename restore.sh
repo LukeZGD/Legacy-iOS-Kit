@@ -4392,6 +4392,20 @@ ipsw_verify() {
     fi
 }
 
+ipsw_prepare_1033_pwn() {
+    # usage: ipsw_prepare_1033_pwn <name>; patches <name>.orig into <name>.im4p
+    local name="$1" type=ibss flags=(--rsa)
+    [[ $name == iBEC* ]] && type=ibec && flags+=(--debug)
+    local ivkey=$(echo "$device_fw_key" | $jq -j '.keys[] | select(.filename == "'$name'.im4p") | .iv + .key')
+    [[ -n $ivkey ]] || error "Issue with firmware keys: Failed getting $name."
+    rm -f $name.dec $name.patched
+    "$dir/img4" -i $name.orig -o $name.dec -k $ivkey
+    "$dir/kairos" $name.dec $name.patched "${flags[@]}"
+    [[ -s $name.patched ]] || error "Failed to patch $name."
+    "$dir/img4" -i $name.patched -o $name.im4p -M ../resources/sshrd/IM4M$device_proc -T $type -A
+    rm -f $name.dec $name.patched
+}
+
 ipsw_prepare_1033() {
     # patch iBSS, iBEC, iBSSb, iBECb and set variables
     iBSS="ipad4"
@@ -4404,20 +4418,14 @@ ipsw_prepare_1033() {
     iBSS="iBSS.$iBSS.RELEASE"
 
     log "Patching iBSS and iBEC..."
-    file_extract_from_archive "$ipsw_path.ipsw" Firmware/dfu/$iBSS.im4p
-    file_extract_from_archive "$ipsw_path.ipsw" Firmware/dfu/$iBEC.im4p
-    mv $iBSS.im4p $iBSS.orig
-    mv $iBEC.im4p $iBEC.orig
-    $bspatch $iBSS.orig $iBSS.im4p ../resources/patch/1033/$iBSS.patch
-    $bspatch $iBEC.orig $iBEC.im4p ../resources/patch/1033/$iBEC.patch
-    if [[ $device_type == "iPad4,"* ]]; then
-        file_extract_from_archive "$ipsw_path.ipsw" Firmware/dfu/$iBSSb.im4p
-        file_extract_from_archive "$ipsw_path.ipsw" Firmware/dfu/$iBECb.im4p
-        mv $iBSSb.im4p $iBSSb.orig
-        mv $iBECb.im4p $iBECb.orig
-        $bspatch $iBSSb.orig $iBSSb.im4p ../resources/patch/1033/$iBSSb.patch
-        $bspatch $iBECb.orig $iBECb.im4p ../resources/patch/1033/$iBECb.patch
-    fi
+    device_fw_key_check
+    local name names=($iBSS $iBEC)
+    [[ $device_type == "iPad4,4" || $device_type == "iPad4,5" ]] && names=($iBSSb $iBECb)
+    for name in "${names[@]}"; do
+        file_extract_from_archive "$ipsw_path.ipsw" Firmware/dfu/$name.im4p
+        mv $name.im4p $name.orig
+        ipsw_prepare_1033_pwn $name
+    done
     case $device_type in
         iPad4,[45] ) cp $iBSSb.im4p $iBECb.im4p ../saved/$device_type;;
         * ) cp $iBSS.im4p $iBEC.im4p ../saved/$device_type;;
