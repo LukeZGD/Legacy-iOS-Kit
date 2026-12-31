@@ -6374,6 +6374,7 @@ ipsw_prepare_multipatch() {
             ;;
         esac
     fi
+    vers_maj=$(echo "$vers" | cut -d. -f1)
 
     saved_path="../saved/$device_type/$build"
     ipsw_get_url $build
@@ -6460,7 +6461,11 @@ ipsw_prepare_multipatch() {
                 ticket="--ticket"
             fi
             log "Patch $getcomp"
-            ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 serial=3 nand-enable-reformat=1 amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
+            if [[ $getcomp == "iBSS" ]] && (( vers_maj >= 5 )); then
+                "$dir/kairos" iBSS.dec iBSS.patched --rsa
+            else
+                ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 serial=3 nand-enable-reformat=1 amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
+            fi
             "$dir/reimagine" $getcomp.patched ${path}$name -t $getcomp.orig
             if [[ $target_vers_maj == 10 ]]; then
                 cp ${path}$name ${path}$getcomp.iphone5.RELEASE.dfu
@@ -6642,7 +6647,11 @@ ipsw_prepare_ios4patches() {
         if [[ $getcomp == "iBEC" ]] && (( target_vers_maj >= 5 )); then
             ticket="--ticket"
         fi
-        ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 serial=3 nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1 pio-error=0"
+        if [[ $getcomp == "iBSS" ]] && (( target_vers_maj >= 5 )); then
+            "$dir/kairos" iBSS.dec iBSS.patched --rsa
+        else
+            ipsw_patch_ibec_nand $getcomp --rsa --debug $ticket -b "rd=md0 serial=3 nand-enable-reformat=1 amfi=0xff cs_enforcement_disable=1 pio-error=0"
+        fi
         "$dir/reimagine" $getcomp.patched ${path}$name -t $getcomp.orig
     done
 }
