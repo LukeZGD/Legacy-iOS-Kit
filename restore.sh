@@ -9024,8 +9024,10 @@ device_ramdisk64() {
                 reco+="$(echo $getcomp | tr '[:upper:]' '[:lower:]') -A"
                 "$dir/img4" -i $getcomp.orig -o $getcomp.dec -k ${iv}${key}
                 mv $getcomp.orig $getcomp.orig0
-                if [[ $device_ramdisk_ios8 == 1 ]]; then
-                    $bspatch $getcomp.dec $getcomp.orig ../resources/sshrd/ios8/$name.patch
+                if [[ $device_ramdisk_ios8 == 1 && $getcomp == "iBEC" ]]; then
+                    "$dir/kairos" $getcomp.dec $getcomp.orig --rsa --debug -b "amfi=0xff cs_enforcement_disable=1 -v rd=md0 nand-enable-reformat=1 -progress"
+                elif [[ $device_ramdisk_ios8 == 1 ]]; then
+                    "$dir/kairos" $getcomp.dec $getcomp.orig --rsa
                 elif [[ $getcomp == "iBEC" ]]; then
                     local bootargs="rd=md0 debug=0x2014e -v wdt=-1"
                     if (( device_proc <= 8 )); then
