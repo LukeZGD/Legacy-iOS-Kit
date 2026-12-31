@@ -9232,7 +9232,6 @@ device_ramdisk() {
     local build_id
     local mode="$1"
     local rec=2
-    local bundle="../resources/firmware/FirmwareBundles/Down_"
 
     if [[ $1 == "setnvram" ]]; then
         rec=$2
@@ -9267,7 +9266,6 @@ device_ramdisk() {
     fi
     version=$device_target_vers
     build_id=$device_target_build
-    bundle+="${device_type}_${version}_${build_id}.bundle"
     if [[ -z $ipsw_justboot_path ]]; then
         local ipsw_path=$(ls ../${device_type}*${build_id}_Restore.ipsw 2>/dev/null)
         if [[ -s "$ipsw_path" ]]; then
@@ -9362,68 +9360,59 @@ device_ramdisk() {
         gzip -d ssh_old.tar.gz
         "$dir/hfsplus" Ramdisk.raw untar ssh_old.tar
         "$dir/reimagine" Ramdisk.raw Ramdisk.dmg -t RestoreRamdisk.dec
-        log "Patch iBSS"
-        $bspatch iBSS.dec iBSS.patched $bundle/iBSS.${device_model}ap.RELEASE.patch
-        "$dir/reimagine" iBSS.patched iBSS -t iBSS.orig
-        log "Patch Kernelcache"
-        mv Kernelcache.dec Kernelcache0.dec
-        $bspatch Kernelcache0.dec Kernelcache.patched $bundle/kernelcache.release.patch
-        img3_kernel_repack Kernelcache.patched Kernelcache.dec Kernelcache.orig
         rm DeviceTree.dec
         mv DeviceTree.orig DeviceTree.dec
-    else
-        if [[ $1 != "justboot" ]]; then
-            cp ../resources/sshrd/ssh.tar.gz .
-            gzip -d ssh.tar.gz
-            "$dir/hfsplus" Ramdisk.raw untar ssh.tar
-            if [[ $1 == "jailbreak" && $device_vers_maj == 8 ]]; then
-                "$dir/hfsplus" Ramdisk.raw untar $jelbrek/daibutsu/bin.tar
-            fi
-            "$dir/hfsplus" Ramdisk.raw mv sbin/reboot sbin/reboot_bak
-            "$dir/hfsplus" Ramdisk.raw mv sbin/halt sbin/halt_bak
-            case $build_id in
-                 1[234]* )
-                    echo '#!/bin/bash' > restored_external
-                    echo "/sbin/sshd; exec /usr/local/bin/restored_external_o" >> restored_external
-                    "$dir/hfsplus" Ramdisk.raw mv usr/local/bin/restored_external usr/local/bin/restored_external_o
-                    "$dir/hfsplus" Ramdisk.raw add restored_external usr/local/bin/restored_external
-                    "$dir/hfsplus" Ramdisk.raw chmod 755 usr/local/bin/restored_external
-                    "$dir/hfsplus" Ramdisk.raw chown 0:0 usr/local/bin/restored_external
-                ;;
-            esac
-            "$dir/reimagine" Ramdisk.raw Ramdisk.dmg -t RestoreRamdisk.dec
+    elif [[ $1 != "justboot" ]]; then
+        cp ../resources/sshrd/ssh.tar.gz .
+        gzip -d ssh.tar.gz
+        "$dir/hfsplus" Ramdisk.raw untar ssh.tar
+        if [[ $1 == "jailbreak" && $device_vers_maj == 8 ]]; then
+            "$dir/hfsplus" Ramdisk.raw untar $jelbrek/daibutsu/bin.tar
         fi
-        if [[ $1 != "justboot" ]]; then
-            local kflags=(-a)
-            [[ $build_id == "14"* ]] && kflags+=(-j)
-            log "Patch Kernelcache (${kflags[*]})"
-            rm -f kernel.dec kernel.patched
-            "$dir/reimagine" Kernelcache.orig kernel.dec $(img3_decrypt_args Kernelcache.orig $(ipsw_powder_fw_key Kernelcache iv) $(ipsw_powder_fw_key Kernelcache key)) -x -r
-            "$dir/Kernel64Patcher" kernel.dec kernel.patched "${kflags[@]}"
-            if [[ -s kernel.patched ]]; then
-                img3_kernel_repack kernel.patched Kernelcache.dec Kernelcache.orig
-            else
-                warn "Failed to patch the ramdisk kernelcache (${kflags[*]}), using it unpatched."
-            fi
-            rm -f kernel.dec kernel.patched
-        fi
-        log "Patch iBSS"
-        "$dir/reimagine" iBSS.dec iBSS.raw -r
-        if [[ $build_id == "7"* || $build_id == "8"* ]] && [[ $device_type != "iPad"* ]]; then
-            "$dir/kairos" iBSS.raw iBSS.patched --rsa --debug -b "$device_bootargs"
-        else
-            "$dir/kairos" iBSS.raw iBSS.patched --rsa
-            log "Patch iBEC"
-            "$dir/reimagine" iBEC.dec iBEC.raw -r
-            if [[ $1 == "justboot" ]]; then
-                "$dir/kairos" iBEC.raw iBEC.patched --rsa -b "$device_bootargs"
-            else
-                "$dir/kairos" iBEC.raw iBEC.patched --rsa --debug -b "rd=md0 serial=3 amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
-            fi
-            "$dir/reimagine" iBEC.patched iBEC -t iBEC.dec
-        fi
-        "$dir/reimagine" iBSS.patched iBSS -t iBSS.dec
+        "$dir/hfsplus" Ramdisk.raw mv sbin/reboot sbin/reboot_bak
+        "$dir/hfsplus" Ramdisk.raw mv sbin/halt sbin/halt_bak
+        case $build_id in
+             1[234]* )
+                echo '#!/bin/bash' > restored_external
+                echo "/sbin/sshd; exec /usr/local/bin/restored_external_o" >> restored_external
+                "$dir/hfsplus" Ramdisk.raw mv usr/local/bin/restored_external usr/local/bin/restored_external_o
+                "$dir/hfsplus" Ramdisk.raw add restored_external usr/local/bin/restored_external
+                "$dir/hfsplus" Ramdisk.raw chmod 755 usr/local/bin/restored_external
+                "$dir/hfsplus" Ramdisk.raw chown 0:0 usr/local/bin/restored_external
+            ;;
+        esac
+        "$dir/reimagine" Ramdisk.raw Ramdisk.dmg -t RestoreRamdisk.dec
     fi
+    if [[ $1 != "justboot" ]]; then
+        local kflags=(-a)
+        [[ $build_id == "14"* ]] && kflags+=(-j)
+        log "Patch Kernelcache (${kflags[*]})"
+        rm -f kernel.dec kernel.patched
+        "$dir/reimagine" Kernelcache.orig kernel.dec $(img3_decrypt_args Kernelcache.orig $(ipsw_powder_fw_key Kernelcache iv) $(ipsw_powder_fw_key Kernelcache key)) -x -r
+        "$dir/Kernel64Patcher" kernel.dec kernel.patched "${kflags[@]}"
+        if [[ -s kernel.patched ]]; then
+            img3_kernel_repack kernel.patched Kernelcache.dec Kernelcache.orig
+        else
+            warn "Failed to patch the ramdisk kernelcache (${kflags[*]}), using it unpatched."
+        fi
+        rm -f kernel.dec kernel.patched
+    fi
+    log "Patch iBSS"
+    "$dir/reimagine" iBSS.dec iBSS.raw -r
+    if [[ $build_id == "7"* || $build_id == "8"* ]] && [[ $device_type != "iPad"* ]]; then
+        "$dir/kairos" iBSS.raw iBSS.patched --rsa --debug -b "$device_bootargs"
+    else
+        "$dir/kairos" iBSS.raw iBSS.patched --rsa
+        log "Patch iBEC"
+        "$dir/reimagine" iBEC.dec iBEC.raw -r
+        if [[ $1 == "justboot" ]]; then
+            "$dir/kairos" iBEC.raw iBEC.patched --rsa -b "$device_bootargs"
+        else
+            "$dir/kairos" iBEC.raw iBEC.patched --rsa --debug -b "rd=md0 serial=3 amfi=0xff amfi_get_out_of_my_way=1 cs_enforcement_disable=1 pio-error=0"
+        fi
+        "$dir/reimagine" iBEC.patched iBEC -t iBEC.dec
+    fi
+    "$dir/reimagine" iBSS.patched iBSS -t iBSS.dec
 
     if [[ $device_argmode == "none" ]]; then
         mkdir -p $ramdisk_path/saved
